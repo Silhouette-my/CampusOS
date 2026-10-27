@@ -94,5 +94,6 @@
 .dashboard-layout .todo-omitted-note { font-size: 0.8rem; }
 .dashboard-layout .course-content strong,
 .dashboard-layout .todo-content strong { white-space: normal; overflow-wrap: anywhere; }
-.dashboard-tools > details { padding: 16px 0; border-bottom: 1px solid var(--line); }
-.dashboard-tools > details > summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.settings-tools > details { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.settings-tools > details:first-child { padding-top: 0; }
+.settings-tools > details > summary { cursor: pointer; color: var(--ink); font-weight: 600; }

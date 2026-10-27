@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   AiAssistantAcademicQueryResult,
   AiAssistantExtractionResult,
@@ -27,10 +27,10 @@ import {
   AI_ASSISTANT_DEFAULT_PROVIDER
 } from "./prompt";
 
-type AssistantSection = "message" | "settings";
+type AssistantSection = "message" | "inbox" | "settings";
 type BusyAction = "load-settings" | "save-settings" | "clear-settings" | "test-connection" | "discover-models" | "load-pet" | "parse" | "save-task" | null;
 
-export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navigationTarget }: PluginComponentProps): JSX.Element => {
+export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navigationTarget, coreSections }: PluginComponentProps): JSX.Element => {
   const [section, setSection] = useState<AssistantSection>("message");
   const [message, setMessage] = useState("");
   const [sourceSentAt, setSourceSentAt] = useState("");
@@ -175,6 +175,8 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
   };
 
 
+  const inboxSection = coreSections?.inbox as ReactNode | undefined;
+
   const togglePet = (): void => {
     if (!desktopPet) return;
     setPetBusy(true);
@@ -198,13 +200,17 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
             label="AI 助手视图"
             value={section}
             onChange={setSection}
-            items={[{ id: "message", label: "提取日程" }, { id: "settings", label: "模型设置" }]}
+            items={[
+              { id: "message", label: "提取日程" },
+              ...(inboxSection ? [{ id: "inbox" as const, label: "收件箱" }] : []),
+              { id: "settings", label: "模型设置" }
+            ]}
           />
         }
       />
       {error ? <p className="workspace-error-banner" role="alert">{error}</p> : null}
       {notice ? <p className="schedule-notice" role="status">{notice}</p> : null}
-      {section === "settings" ? (
+      {section === "inbox" && inboxSection ? inboxSection : section === "settings" ? (
         <div className="space-y-6">
           <section aria-labelledby="assistant-model-heading" className="space-y-4">
             <div className="flex items-baseline justify-between gap-3">

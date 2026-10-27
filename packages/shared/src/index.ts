@@ -178,6 +178,15 @@ export interface PluginComponentProps {
   capabilities: PluginCapabilityClient;
   onRefresh: () => Promise<void>;
   navigationTarget?: AppNavigationRequest | null;
+  /**
+   * Core-owned sections that an official module shows inside its own page:
+   * 作业核验 (assignments) on 日程 and 收件箱 (inbox) on AI 助手. Values are
+   * React nodes built by Core; typed as unknown because shared has no React.
+   */
+  coreSections?: {
+    assignments?: unknown;
+    inbox?: unknown;
+  };
   downloads?: {
     enqueue: (input: CampusDownloadRequest) => Promise<void>;
     pause: (id: string) => Promise<void>;

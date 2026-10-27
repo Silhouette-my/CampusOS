@@ -249,15 +249,13 @@ describe("DashboardView", () => {
     window.removeEventListener("campusos:navigate", navigate);
   });
 
-  it("keeps verification out of the default overview and reveals it through tabs", () => {
+  it("keeps verification and the inbox out of the overview", () => {
     const snapshot = { ...createUpcomingSnapshot(), hub: null };
     render(createElement(DashboardView, { loading: false, snapshot }));
-    expect(screen.queryByRole("heading", { name: "作业核验" })).toBeNull();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "作业核验" }), { button: 0, ctrlKey: false });
-    expect(screen.getByRole("heading", { name: "作业核验" })).toBeDefined();
-    expect(screen.queryByRole("heading", { name: "今日课程" })).toBeNull();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "今天" }), { button: 0, ctrlKey: false });
     expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "作业核验" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "收件箱" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "作业核验" })).toBeNull();
   });
 
   it("hides finished courses and completed deadlines until explicitly requested", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   extractMeetingNumber,
   resolveCourseEventDetails,
@@ -19,7 +19,7 @@ import { formatDateTime, formatTimeRange } from "./formatters";
 import { ScheduleSettingsDialog } from "./ScheduleSettingsDialog";
 import { Button } from "@/components/ui/button";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
-import { PageHeader } from "@/components/ui/page-header";
+import { PageHeader, PageTabs } from "@/components/ui/page-header";
 import { useCalendarClock } from "@/hooks/useCalendarClock";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -426,9 +426,12 @@ export const ScheduleView = ({
   schedule,
   navigationTarget,
   academicCalendar,
-  desktopCalendarHost
+  desktopCalendarHost,
+  coreSections
 }: ScheduleViewProps): JSX.Element => {
   useCalendarClock();
+  const assignmentsSection = coreSections?.assignments as ReactNode | undefined;
+  const [pageSection, setPageSection] = useState<"calendar" | "assignments">("calendar");
   const [viewMode, setViewMode] = useState<ScheduleViewMode>("month");
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const schedulePageRef = useRef<HTMLElement | null>(null);
@@ -1078,6 +1081,14 @@ export const ScheduleView = ({
     <section className="page-shell schedule-page" ref={schedulePageRef}>
       <PageHeader
         title="日程"
+        tabs={assignmentsSection ? (
+          <PageTabs
+            label="日程视图"
+            value={pageSection}
+            onChange={setPageSection}
+            items={[{ id: "calendar", label: "日历" }, { id: "assignments", label: "作业核验" }]}
+          />
+        ) : undefined}
         actions={
           <>
             <Button
@@ -1120,7 +1131,9 @@ export const ScheduleView = ({
       ) : null}
       {!schedule ? <div className="quiet-empty-state">日程服务尚未连接。</div> : null}
 
-      <div className="schedule-layout">
+      {pageSection === "assignments" && assignmentsSection ? assignmentsSection : null}
+
+      <div className="schedule-layout" hidden={pageSection === "assignments" && Boolean(assignmentsSection)}>
         <section className="schedule-calendar-section" aria-label="日历">
           <header className="schedule-calendar-toolbar">
             <div className="calendar-view-switcher" role="group" aria-label="日历视图">

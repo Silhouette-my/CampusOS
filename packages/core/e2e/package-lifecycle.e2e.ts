@@ -28,7 +28,8 @@ test("packaged app restart preserves encrypted Inbox, confirmed schedule, and re
     let page = await app.firstWindow({ timeout: 15_000 });
     attachRendererGuard(page);
     await prepareFixtureWorkspace(page);
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "AI 助手", exact: true }).click();
+    await page.getByRole("tablist", { name: "AI 助手视图" }).getByRole("tab", { name: "收件箱", exact: true }).click();
 
     const tools = await page.evaluate(() => window.campusos.hubTools!.status());
     expect(tools.available).toBe(true);

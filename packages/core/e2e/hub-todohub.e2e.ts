@@ -71,7 +71,8 @@ ${producer
     const page = await app.firstWindow();
     attachRendererGuard(page);
     await prepareFixtureWorkspace(page, { notificationEnabled: false });
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "AI 助手", exact: true }).click();
+    await page.getByRole("tablist", { name: "AI 助手视图" }).getByRole("tab", { name: "收件箱", exact: true }).click();
     const inbox = page.getByRole("region", { name: "主动捕获与入箱", exact: true });
     const panel = page.getByRole("region", { name: "本地聊天候选（TodoHub）", exact: true });
     await panel.locator("summary").filter({ hasText: /^本地连接设置/ }).click();
@@ -127,7 +128,8 @@ ${producer
     await panel.locator("summary").filter({ hasText: /^本地连接设置/ }).click();
     await panel.getByRole("button", { name: "断开连接", exact: true }).click();
     await page.reload();
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "AI 助手", exact: true }).click();
+    await page.getByRole("tablist", { name: "AI 助手视图" }).getByRole("tab", { name: "收件箱", exact: true }).click();
     await panel.locator("summary").filter({ hasText: /^本地连接设置/ }).click();
     await panel.getByLabel("todohub 命令路径", { exact: true }).fill(command);
     await panel.getByLabel("todohub 候选库路径", { exact: true }).fill(db);

@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "../components/ui/page-header";
+import type { HubProjection } from "@campusos/shared";
+import { AXCapturePanel } from "../components/AXCapturePanel";
+import { HubToolsPanel } from "../components/HubToolsPanel";
+import { SiteCapturePanel } from "../components/SiteCapturePanel";
+import type { HubAxBridge } from "../../shared/hubAxBridge";
+import type { HubSiteBridge } from "../../shared/hubSiteBridge";
+import type { HubToolsBridge } from "../../shared/hubToolsBridge";
 import type { DiagnosticSnapshot, HealthViewSnapshot } from "../../shared/diagnosticBridge";
 import type {
   CampusAppInfo,
@@ -30,6 +37,11 @@ interface SettingsViewProps {
   onRefresh: () => Promise<void>;
   showDevelopmentTools?: boolean;
   onRestartOnboarding?: () => void;
+  /** 「工具与连接」分类：原先位于总览，归入设置。 */
+  hub?: HubProjection | null;
+  hubTools?: HubToolsBridge;
+  siteCapture?: HubSiteBridge;
+  hubAx?: HubAxBridge;
 }
 
 type SettingsCategory =
@@ -37,6 +49,7 @@ type SettingsCategory =
   | "appearance"
   | "shortcuts"
   | "notifications"
+  | "tools"
   | "data"
   | "update"
   | "about"
@@ -47,6 +60,7 @@ const settingsCategories: ReadonlyArray<{ id: SettingsCategory; label: string }>
   { id: "appearance", label: "外观" },
   { id: "shortcuts", label: "快捷键" },
   { id: "notifications", label: "通知" },
+  { id: "tools", label: "工具与连接" },
   { id: "data", label: "数据与备份" },
   { id: "update", label: "更新" },
   { id: "about", label: "关于" },
@@ -57,7 +71,11 @@ const settingsCategories: ReadonlyArray<{ id: SettingsCategory; label: string }>
 export const SettingsView = ({
   onRefresh,
   showDevelopmentTools = false,
-  onRestartOnboarding
+  onRestartOnboarding,
+  hub,
+  hubTools,
+  siteCapture,
+  hubAx
 }: SettingsViewProps): JSX.Element => {
   const [refreshState, setRefreshState] = useState<
     "idle" | "refreshing" | "success" | "error"
@@ -312,6 +330,15 @@ export const SettingsView = ({
           ) : null}
 
           {category === "about" ? <SettingsAboutPanel appInfo={appInfo} /> : null}
+
+          {category === "tools" ? (
+            <div className="settings-tools">
+              {siteCapture ? <details><summary>网站采集</summary><SiteCapturePanel key={`sites:${hub?.accountId ?? "local-manual"}`} bridge={siteCapture} accountId={hub?.accountId ?? "local-manual"} /></details> : null}
+              {hubAx ? <details><summary>桌面文字采集</summary><AXCapturePanel key={`ax:${hub?.accountId ?? "local-manual"}`} bridge={hubAx} hub={hub} /></details> : null}
+              {hubTools ? <HubToolsPanel bridge={hubTools} hub={hub} /> : null}
+              {!siteCapture && !hubAx && !hubTools ? <p className="quiet-empty-state">当前版本没有可用的采集工具。</p> : null}
+            </div>
+          ) : null}
 
           {category === "advanced" ? (
             <>

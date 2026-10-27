@@ -17,7 +17,8 @@ test("reviews structured PTA and application snapshots before committing local t
   try {
     const page = await app.firstWindow({ timeout: 15_000 }); attachRendererGuard(page);
     await prepareFixtureWorkspace(page, { notificationEnabled: false });
-    await page.getByRole("tab", { name: "工具与连接" }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     expect(await page.evaluate(() => window.campusos!.hubAx!.status())).toEqual({ available: true, permission: "unknown", messageListSupport: "unverified" });
     await page.getByRole("button", { name: "开启本地接口", exact: true }).click();
     await expect(page.getByRole("button", { name: "关闭本地接口并撤销连接", exact: true })).toBeEnabled();

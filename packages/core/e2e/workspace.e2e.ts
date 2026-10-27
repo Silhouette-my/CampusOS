@@ -214,7 +214,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
 
     await page.getByLabel("主导航").getByRole("button", { name: "学业" }).click();
     for (const label of ["课表", "课程", "考试", "成绩", "素拓"]) {
-      await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
+      await expect(page.getByRole("tab", { name: label, exact: true })).toBeVisible();
     }
     await page.getByRole("tab", { name: "成绩", exact: true }).click();
     await expect(page.getByRole("heading", { name: "学业成绩" })).toBeVisible();
@@ -393,7 +393,9 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
       const notification = (await page.locator(".notification-trigger").boundingBox())!;
       const navigation = (await page.locator(".navigation-rail").boundingBox())!;
       const content = (await page.locator(".view-stage").boundingBox())!;
-      expect(notification.y).toBeGreaterThanOrEqual(navigation.y + navigation.height);
+      // 通知入口位于侧栏（窄屏时是顶栏）内，不压在页面内容上。
+      expect(notification.y).toBeGreaterThanOrEqual(navigation.y);
+      expect(notification.y + notification.height).toBeLessThanOrEqual(navigation.y + navigation.height);
       expect(notification.y + notification.height).toBeLessThanOrEqual(content.y);
       await expectNoRootOverflow(page);
     }

@@ -15,19 +15,8 @@ import {
 } from "../lib/formatters";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
+import { OverflowMenu } from "../components/ui/overflow-menu";
 import { PageHeader } from "../components/ui/page-header";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { HubPanel } from "../components/HubPanel";
-import type { HubBridge } from "../../shared/hubBridge";
-import { InboxPanel } from "../components/InboxPanel";
-import { HubToolsPanel } from "../components/HubToolsPanel";
-import { SiteCapturePanel } from "../components/SiteCapturePanel";
-import type { HubSiteBridge } from "../../shared/hubSiteBridge";
-import { AXCapturePanel } from "../components/AXCapturePanel";
-import type { HubAxBridge } from "../../shared/hubAxBridge";
-import type { HubInboxBridge } from "../../shared/hubInboxBridge";
-import type { HubToolsBridge } from "../../shared/hubToolsBridge";
-import type { AiAssistantBridge } from "../../shared/assistantBridge";
 import {
   exportElementAsPng,
   exportViewAsMarkdown
@@ -38,12 +27,6 @@ interface DashboardViewProps {
   snapshot: CampusWorkspaceSnapshot | null;
   academicCalendar?: import("@campusos/shared").AcademicCalendarBridge;
   schedule?: ScheduleBridge;
-  hub?: HubBridge;
-  inbox?: HubInboxBridge;
-  hubTools?: HubToolsBridge;
-  siteCapture?: HubSiteBridge;
-  hubAx?: HubAxBridge;
-  assistant?: AiAssistantBridge;
   currentDate?: Date;
 }
 
@@ -156,12 +139,6 @@ export const DashboardView = ({
   snapshot,
   academicCalendar,
   schedule,
-  hub,
-  inbox,
-  hubTools,
-  siteCapture,
-  hubAx,
-  assistant,
   currentDate: propCurrentDate
 }: DashboardViewProps): JSX.Element => {
   const [currentDate, setCurrentDate] = useState(() => propCurrentDate ?? new Date());
@@ -171,8 +148,6 @@ export const DashboardView = ({
   const pageRef = useRef<HTMLElement | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState("today");
-  const [visitedSections, setVisitedSections] = useState(["today"]);
   const [showCompletedCourses, setShowCompletedCourses] = useState(false);
 
   useEffect(() => {
@@ -270,11 +245,6 @@ export const DashboardView = ({
     .sort()
     .at(-1) ?? null;
 
-  const isTodayInShanghai = (iso: string): boolean => {
-    return shanghaiDateFormatter.format(new Date(iso)) === todayShanghaiKey;
-  };
-  const todayDeadlines = deadlines.filter((deadline) => isTodayInShanghai(deadline.dueAt) && !isDeadlineCompleted(deadline));
-
   const exportMarkdown = async (): Promise<void> => {
     setExportBusy(true);
     setExportError(null);
@@ -349,49 +319,23 @@ export const DashboardView = ({
             <span>{termPhaseLabel(snapshot.term)}</span>
           </>
         }
-        actions={activeSection === "today" ? (
+        actions={
           <>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
+            <Button variant="ghost" size="sm" type="button" onClick={openSchedule}>打开日程</Button>
+            <OverflowMenu
               disabled={exportBusy}
-              onClick={() => void exportMarkdown()}
-            >
-              导出 MD
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              disabled={exportBusy}
-              onClick={() => void exportPng()}
-            >
-              导出图片
-            </Button>
+              items={[
+                { id: "markdown", label: "导出 MD", onSelect: () => void exportMarkdown() },
+                { id: "png", label: "导出图片", onSelect: () => void exportPng() }
+              ]}
+            />
           </>
-        ) : undefined}
+        }
       />
       {exportError ? (
         <p className="error-copy" role="alert">{exportError}</p>
       ) : null}
 
-      <Tabs value={activeSection} onValueChange={(value) => {
-        setActiveSection(value);
-        setVisitedSections((sections) => sections.includes(value) ? sections : [...sections, value]);
-      }} className="dashboard-tabs">
-        <TabsList aria-label="总览分区" variant="line">
-          <TabsTrigger value="today">今天</TabsTrigger>
-          {snapshot.hub !== undefined ? <TabsTrigger value="assignments">作业核验</TabsTrigger> : null}
-          {inbox ? <TabsTrigger value="inbox">收件箱</TabsTrigger> : null}
-          {siteCapture || hubAx || hubTools ? <TabsTrigger value="tools">工具与连接</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="today" forceMount hidden={activeSection !== "today"}>
-      <div className="dashboard-focus-strip">
-        <span>今日课程 <strong>{courses.length}</strong></span>
-        <span>今日截止 <strong>{todayDeadlines.length}</strong></span>
-        <Button variant="ghost" size="sm" onClick={openSchedule}>查看完整日程 →</Button>
-      </div>
       <div className="dashboard-layout">
         <section className="content-section schedule-section" aria-labelledby="today-heading">
           <header className="section-heading">
@@ -493,15 +437,6 @@ export const DashboardView = ({
           </section>
         ) : null}
       </div>
-        </TabsContent>
-        {visitedSections.includes("assignments") ? <TabsContent value="assignments" forceMount hidden={activeSection !== "assignments"}><HubPanel hub={snapshot.hub} bridge={hub} now={currentDate} /></TabsContent> : null}
-        {visitedSections.includes("inbox") && inbox ? <TabsContent value="inbox" forceMount hidden={activeSection !== "inbox"}><InboxPanel key={snapshot.hub?.accountId ?? "local"} bridge={inbox} hub={snapshot.hub} assistant={assistant} /></TabsContent> : null}
-        {visitedSections.includes("tools") ? <TabsContent value="tools" forceMount hidden={activeSection !== "tools"} className="dashboard-tools">
-          {siteCapture ? <details><summary>网站采集</summary><SiteCapturePanel key={`sites:${snapshot.hub?.accountId ?? "local-manual"}`} bridge={siteCapture} accountId={snapshot.hub?.accountId ?? "local-manual"} /></details> : null}
-          {hubAx ? <details><summary>桌面文字采集</summary><AXCapturePanel key={`ax:${snapshot.hub?.accountId ?? "local-manual"}`} bridge={hubAx} hub={snapshot.hub} /></details> : null}
-          {hubTools ? <HubToolsPanel bridge={hubTools} hub={snapshot.hub} /> : null}
-        </TabsContent> : null}
-      </Tabs>
     </section>
   );
 };

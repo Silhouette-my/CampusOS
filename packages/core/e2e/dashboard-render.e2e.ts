@@ -34,30 +34,31 @@ test("renders the dashboard overview without renderer crashes across the loading
     await expect(page.getByRole("heading", { name: "作业核验", exact: true })).not.toBeVisible();
     await expect(page.getByRole("heading", { name: "主动捕获与入箱", exact: true })).not.toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("dashboard-focused.png"), fullPage: true, animations: "disabled" });
-    await page.getByRole("tab", { name: "作业核验", exact: true }).click();
+    // 作业核验与收件箱不再放在总览：分别在日程与 AI 助手页面里。
+    await expect(page.getByRole("tablist", { name: "总览分区" })).toHaveCount(0);
+    await page.getByLabel("主导航").getByRole("button", { name: "日程", exact: true }).click();
+    await page.getByRole("tablist", { name: "日程视图" }).getByRole("tab", { name: "作业核验", exact: true }).click();
     await expect(page.getByRole("heading", { name: "作业核验", exact: true })).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("dashboard-assignments.png"), fullPage: true, animations: "disabled" });
-    await page.getByRole("tab", { name: "收件箱", exact: true }).click();
+    await page.screenshot({ path: testInfo.outputPath("schedule-assignments.png"), fullPage: true, animations: "disabled" });
+    await page.getByLabel("主导航").getByRole("button", { name: "AI 助手", exact: true }).click();
+    await page.getByRole("tablist", { name: "AI 助手视图" }).getByRole("tab", { name: "收件箱", exact: true }).click();
     await expect(page.getByRole("region", { name: "主动捕获与入箱", exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "工具与连接", exact: true }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     await expect(page.locator("summary").filter({ hasText: /^网站采集$/ })).toBeVisible();
-    await page.getByRole("tab", { name: "今天", exact: true }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "总览", exact: true }).click();
     // The main view stays concise at a compact desktop size as well.
     await page.setViewportSize({ width: 1000, height: 760 });
     await page.screenshot({ path: testInfo.outputPath("dashboard-compact.png"), fullPage: true, animations: "disabled" });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const tabs = page.getByRole("tablist", { name: "总览分区" });
-    // The active underline intentionally extends below the tab row; it must not create a scrollbar.
-    expect(await tabs.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
     await page.getByLabel("主导航").getByRole("button", { name: "学业", exact: true }).click();
     await page.getByRole("tablist", { name: "学业视图" }).getByRole("tab", { name: "课程", exact: true }).click();
     await expect(page.getByLabel("课程学期", { exact: true })).toHaveValue("2026:1");
     await page.screenshot({ path: testInfo.outputPath("academic-current-semester.png"), fullPage: true, animations: "disabled" });
     await page.getByLabel("主导航").getByRole("button", { name: "资料", exact: true }).click();
     await expect(page.getByLabel("资料学期", { exact: true })).toHaveValue("2026:1");
-    const notificationBounds = await page.locator(".notification-trigger").boundingBox();
-    const materialsTabsBounds = await page.getByRole("navigation", { name: "资料视图" }).boundingBox();
-    expect(notificationBounds && materialsTabsBounds && notificationBounds.y + notificationBounds.height <= materialsTabsBounds.y).toBeTruthy();
+    // 通知入口在侧栏里，不再浮在页面操作上方。
+    await expect(page.locator(".navigation-rail .notification-trigger")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("materials-current-semester.png"), fullPage: true, animations: "disabled" });
 
     // 课表投影走真实链路：fixture 的课表事件由真实投影函数按官方校历规则产出，

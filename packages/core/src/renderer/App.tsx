@@ -44,6 +44,8 @@ import { subscribeToCampusWorkspaceChanges } from "./lib/campusBridge";
 import { subscribeToPluginRuntimeChanges } from "./lib/pluginBridge";
 import { readSearchHotkey, searchHotkeyKey, type SearchHotkey } from "./lib/searchHotkey";
 import { NotificationCenter } from "./components/NotificationCenter";
+import { HubPanel } from "./components/HubPanel";
+import { InboxPanel } from "./components/InboxPanel";
 import { UpdatePrompt } from "./components/UpdatePrompt";
 
 const isDevelopmentBuild =
@@ -253,6 +255,19 @@ export const App = (): JSX.Element => {
     return <OnboardingWizard onComplete={handleOnboardingComplete} />;
   }
 
+  // 作业核验与收件箱属于 Core，但放在对应官方模块的页面里展示，不再挤在总览。
+  const coreSectionsFor = (pluginId: string): PluginComponentProps["coreSections"] => {
+    const hubProjection = workspace.snapshot?.hub;
+    if (pluginId === "org.campusos.schedule" && hubProjection !== undefined) {
+      return { assignments: <HubPanel hub={hubProjection} bridge={window.campusos?.hub} now={new Date()} /> };
+    }
+    const inbox = window.campusos?.inbox;
+    if (pluginId === "org.campusos.ai-assistant" && inbox) {
+      return { inbox: <InboxPanel key={hubProjection?.accountId ?? "local"} bridge={inbox} hub={hubProjection} assistant={window.campusos?.assistant} /> };
+    }
+    return undefined;
+  };
+
   let content: JSX.Element;
 
   if (activeView === "dashboard") {
@@ -262,12 +277,6 @@ export const App = (): JSX.Element => {
         snapshot={workspace.snapshot}
         academicCalendar={window.campusos?.academicCalendar}
         schedule={window.campusos?.schedule}
-        hub={window.campusos?.hub}
-        inbox={window.campusos?.inbox}
-        hubTools={window.campusos?.hubTools}
-        siteCapture={window.campusos?.siteCapture}
-        hubAx={window.campusos?.hubAx}
-        assistant={window.campusos?.assistant}
       />
     );
   } else if (activeView === "extensions") {
@@ -292,6 +301,10 @@ export const App = (): JSX.Element => {
         onRefresh={() => workspace.sync()}
         showDevelopmentTools={isDevelopmentBuild}
         onRestartOnboarding={handleRestartOnboarding}
+        hub={workspace.snapshot?.hub}
+        hubTools={window.campusos?.hubTools}
+        siteCapture={window.campusos?.siteCapture}
+        hubAx={window.campusos?.hubAx}
       />
     );
   } else if (activityPlugins.length > 0) {
@@ -329,7 +342,8 @@ export const App = (): JSX.Element => {
           campusFeed: window.campusos?.campusFeed,
           academicCalendar: window.campusos?.academicCalendar,
           desktopCalendarHost: window.campusos?.desktopCalendarHost,
-          navigationTarget: navigationTarget?.viewId === activeView ? navigationTarget : null
+          navigationTarget: navigationTarget?.viewId === activeView ? navigationTarget : null,
+          coreSections: coreSectionsFor(selected.pluginId)
         }}
       />
     );

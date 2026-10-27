@@ -33,7 +33,8 @@ test("isolated macOS fixture discovers an assignment, preserves work/submission 
     attachRendererGuard(page);
     await page.waitForLoadState("domcontentloaded");
     await prepareFixtureWorkspace(page);
-    await page.getByRole("tab", { name: "作业核验" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "日程", exact: true }).click();
+    await page.getByRole("tablist", { name: "日程视图" }).getByRole("tab", { name: "作业核验", exact: true }).click();
     const panel = page.getByRole("region", { name: "作业核验", exact: true });
     await expect(panel).toBeVisible();
     const title = page.locator("strong").filter({ hasText: /^合成物理课程: 合成实验报告$/ });
@@ -59,7 +60,8 @@ test("isolated macOS fixture discovers an assignment, preserves work/submission 
     await expect(item.getByText("当前无需提醒", { exact: true })).toBeVisible();
     await expect(page.locator(".todo-section").getByText("合成实验报告 - 合成物理课程", { exact: true })).toHaveCount(0);
     await page.reload();
-    await page.getByRole("tab", { name: "作业核验" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "日程", exact: true }).click();
+    await page.getByRole("tablist", { name: "日程视图" }).getByRole("tab", { name: "作业核验", exact: true }).click();
     await panel.getByLabel("显示事项", { exact: true }).selectOption("all");
     await item.locator("details").locator("summary").click();
     await expect(item.getByText(/平台状态：来源观察：已提交/)).toBeVisible();

@@ -29,7 +29,8 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     let page = await app.firstWindow({ timeout: 15_000 });
     attachRendererGuard(page);
     await prepareFixtureWorkspace(page, { notificationEnabled: false });
-    await page.getByRole("tab", { name: "工具与连接" }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     expect(await page.evaluate(() => window.campusos!.hubTools!.status())).toMatchObject({ available: false });
     await page.getByRole("button", { name: "开启本地接口", exact: true }).click();
     await expect(page.getByRole("button", { name: "关闭本地接口并撤销连接", exact: true })).toBeVisible();
@@ -45,7 +46,8 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     const receipt = await campusRequest("capture.stage", args, { ...sdk, clientId: "browser-extension" });
     expect(receipt).toMatchObject({ staged: true, id: expect.any(String), expiresAt: expect.any(String) });
     expect(receipt).not.toHaveProperty("text");
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByLabel("主导航").getByRole("button", { name: "AI 助手", exact: true }).click();
+    await page.getByRole("tablist", { name: "AI 助手视图" }).getByRole("tab", { name: "收件箱", exact: true }).click();
     const card = page.getByLabel("外部待审核内容", { exact: true });
     await expect(card).toBeVisible();
     await expect(page.getByLabel("捕获原文", { exact: true })).toHaveValue("");
@@ -60,7 +62,8 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     await expect.poll(async () => (await page.evaluate(() => window.campusos!.inbox!.load())).records.length).toBe(before.records.length + 1);
     const saved = (await page.evaluate(() => window.campusos!.inbox!.load())).records.at(-1)!;
     expect(saved).toMatchObject({ text: args.selection, sourceRef: "https://synthetic.example/course/1", scheduledTaskId: null });
-    await page.getByRole("tab", { name: "工具与连接" }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     await page.getByRole("button", { name: "关闭本地接口并撤销连接", exact: true }).click();
     await expect(page.getByRole("button", { name: "开启本地接口", exact: true })).toBeVisible();
     await expect(campusRequest("tasks.list", {}, sdk)).rejects.toMatchObject({ code: "HOST_UNAVAILABLE" });
@@ -69,7 +72,8 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     app = await launch();
     page = await app.firstWindow({ timeout: 15_000 });
     attachRendererGuard(page);
-    await page.getByRole("tab", { name: "工具与连接" }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     expect(await page.evaluate(() => window.campusos!.hubTools!.status())).toMatchObject({ available: false });
     await page.getByRole("button", { name: "开启本地接口", exact: true }).click();
     await expect(page.getByRole("button", { name: "关闭本地接口并撤销连接", exact: true })).toBeVisible();
@@ -79,7 +83,8 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     app = await launch();
     page = await app.firstWindow({ timeout: 15_000 });
     attachRendererGuard(page);
-    await page.getByRole("tab", { name: "工具与连接" }).click();
+    await page.getByLabel("应用设置").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("设置分类").getByRole("button", { name: "工具与连接" }).click();
     expect(await page.evaluate(() => window.campusos!.hubTools!.status())).toMatchObject({ available: true });
     expect((await page.evaluate(() => window.campusos!.hubTools!.status())).clients?.map(client => client.clientId)).toEqual(["local-cli"]);
     expect((await page.evaluate(() => window.campusos!.inbox!.load())).records.some(record => record.id === saved.id)).toBe(true);
