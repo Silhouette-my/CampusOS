@@ -7,6 +7,7 @@ import { expect, test, _electron as electron } from "@playwright/test";
 import { attachRendererGuard } from "./rendererGuard";
 import { createAccountProfileStore } from "../src/main/accountProfileStore";
 import { prepareFixtureWorkspace } from "./fixtureWorkspace";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -101,10 +102,7 @@ test("renders an installed campusmod through the real Electron sandbox origin", 
       join(packageRoot, "out/main/main.js"),
       `--user-data-dir=${userDataPath}`
     ],
-    env: {
-      ...process.env,
-      CAMPUSOS_E2E_FIXTURE: "1"
-    }
+    env: offlineFixtureEnvironment(userDataPath)
   });
 
   try {
@@ -112,7 +110,7 @@ test("renders an installed campusmod through the real Electron sandbox origin", 
     page.setDefaultTimeout(15_000);
     attachRendererGuard(page);
     await page.waitForLoadState("domcontentloaded");
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.locator('[data-activity-id="extensions"]').click();
 
     const pluginButton = page.getByRole("button", { name: "Hello CampusOS" });

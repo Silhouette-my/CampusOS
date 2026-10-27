@@ -15,11 +15,13 @@ import type {
   AcademicTimetableTermData,
   AcademicTimetableSeason,
   AcademicTimetableSession,
+  AcademicTimetableSessionContext,
   CapabilityPublication,
   CampusPermission,
   PluginCapability,
   PluginCapabilityBinding
 } from "@campusos/shared";
+import { mergeAcademicTimetableSessions } from "@campusos/shared";
 import { manifest } from "./manifest";
 
 export interface AcademicProfileProof {
@@ -582,6 +584,7 @@ export const buildCourseCatalog = ({
   grades: readonly AcademicGradeRecord[];
 }): AcademicCourseCatalogData => {
   const byKey = new Map<string, AcademicCourseRecord>();
+  const sessionsByCourse = new Map<string, AcademicTimetableSessionContext[]>();
   const identityKeysByName = new Map<string, Set<string>>();
   const gradeKeysById = new Map<string, string>();
   const sessionBucketsByName = new Map<string, string>();
@@ -607,40 +610,6 @@ export const buildCourseCatalog = ({
     const candidates = [...(identityKeysByName.get(nameKey) ?? [])]
       .filter((key) => byKey.get(key)?.gradeSourceId !== null && byKey.get(key)?.gradeSourceId !== undefined);
     return candidates.length === 1 ? candidates[0] ?? null : null;
-  };
-
-  const addSession = (course: AcademicCourseRecord, session: AcademicTimetableSession): void => {
-    if (!course.teachers.includes(session.teacher)) course.teachers.push(session.teacher);
-    const firstPeriod = session.periods[0];
-    if (firstPeriod === undefined) return;
-    const duplicate = course.sessions.find((candidate) =>
-      candidate.dayOfWeek === session.dayOfWeek &&
-      candidate.weekPattern === session.weekPattern &&
-      candidate.location === session.location &&
-      candidate.periods.includes(firstPeriod)
-    );
-    if (duplicate) {
-      duplicate.firstHalf ||= session.firstHalf;
-      duplicate.secondHalf ||= session.secondHalf;
-      return;
-    }
-    const adjacent = course.sessions.find((candidate) =>
-      candidate.dayOfWeek === session.dayOfWeek &&
-      candidate.weekPattern === session.weekPattern &&
-      candidate.location === session.location &&
-      candidate.periods.at(-1)! + 1 === firstPeriod
-    );
-    if (adjacent) {
-      adjacent.periods.push(...session.periods);
-      adjacent.firstHalf ||= session.firstHalf;
-      adjacent.secondHalf ||= session.secondHalf;
-      return;
-    }
-    course.sessions.push({
-      ...session,
-      periods: [...session.periods],
-      ...(session.weeks ? { weeks: [...session.weeks] } : {})
-    });
   };
 
   for (const grade of grades) {
@@ -732,7 +701,11 @@ export const buildCourseCatalog = ({
         sessions: [],
         derivedOnly: true
       } satisfies AcademicCourseRecord;
-      addSession(existing, session);
+      if (!existing.teachers.includes(session.teacher)) existing.teachers.push(session.teacher);
+      const sessions = sessionsByCourse.get(key) ?? [];
+      sessions.push({ providerId: manifest.id, academicYearStart: term.academicYearStart,
+        semesterNumber: term.season.startsWith("1|") ? 1 : 2, session });
+      sessionsByCourse.set(key, sessions);
       if (existing.gradeSourceId !== null) existing.derivedOnly = false;
       byKey.set(key, existing);
       if (!session.courseId && gradeBackedKeyByName(nameKey) === null && !(identityKeysByName.get(nameKey)?.size ?? 0)) {
@@ -741,6 +714,9 @@ export const buildCourseCatalog = ({
     }
   }
 
+  for (const [key, sessions] of sessionsByCourse) {
+    byKey.get(key)!.sessions = mergeAcademicTimetableSessions(sessions).map(entry => entry.session);
+  }
   return {
     courses: [...byKey.values()].sort((left, right) =>
       (right.academicYearStart ?? -1) - (left.academicYearStart ?? -1) ||
@@ -1006,14 +982,15 @@ export const createZjuUndergraduateConnector = ({
     );
     if (result.ok) {
       try {
+        const data = { exams: parseExamsResponse(result.body) };
         await publish({
           capability: "academic.exams@1",
           accountId: proof.studentId,
           state: "live",
           updatedAt,
-          data: { exams: parseExamsResponse(result.body) }
+          data
         });
-        return { status: "live", data: { exams: parseExamsResponse(result.body) } };
+        return { status: "live", data };
       } catch {
         // A malformed live response must not overwrite the last valid record.
       }
@@ -1468,14 +1445,9 @@ export const createZjuUndergraduateConnector = ({
     let timetableStatus: "live" | "cache" | "fallback" | "unavailable";
     let timetableMessage: string | undefined;
     if (hasLiveTerm) {
-      const hasAvailableTerm = effectiveTerms.some((term) =>
-        term.state === "live" || term.state === "cache"
-      );
       timetableStatus = effectiveTerms.every((term) => term.state === "live") && !etaUsed
         ? "live"
-        : hasAvailableTerm
-          ? (hasLiveTerm ? "fallback" : "cache")
-          : "unavailable";
+        : "fallback";
       if (allTimetableFailures.length > 0) {
         timetableMessage = `课表部分学季不可用${cacheFallbackFailures.length > 0 ? "，已保留同学期缓存" : ""}。${summarizeTimetableFailures(allTimetableFailures)}`;
       }

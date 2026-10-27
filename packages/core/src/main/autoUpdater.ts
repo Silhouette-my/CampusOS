@@ -35,12 +35,8 @@ const loadDismissedVersion = async (): Promise<string | null> => {
   try {
     const parsed = JSON.parse(await readFile(dismissalPath(), "utf8")) as { dismissedVersion?: unknown };
     dismissedVersion = typeof parsed.dismissedVersion === "string" ? parsed.dismissedVersion : null;
-  } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
-      dismissedVersion = null;
-    } else {
-      dismissedVersion = null;
-    }
+  } catch {
+    dismissedVersion = null;
   }
   return dismissedVersion;
 };
@@ -158,7 +154,7 @@ const getAutoUpdater = async (): Promise<typeof AutoUpdaterType> => {
 export const getUpdateStatus = (): Readonly<UpdateStatus> => ({ ...currentStatus });
 
 export const checkForUpdates = async (): Promise<UpdateStatus> => {
-  if (!app.isPackaged) {
+  if (!app.isPackaged || ["campusos-local-test", "CampusOS Local Test"].includes(app.getName())) {
     emit({ state: "unavailable" });
     return getUpdateStatus();
   }

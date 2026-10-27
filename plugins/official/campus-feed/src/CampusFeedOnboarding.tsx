@@ -25,17 +25,29 @@ export const CampusFeedOnboarding = ({ catalog, initialProfile, initialSelected,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const colleges = [...new Set(catalog.flatMap((source) => source.college ? [source.college] : []))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-  const reasons = (source: FeedSourceDescriptor): string[] => campusFeedRecommendationReasons(source, profile);
-  const recommended = catalog.filter((source) => reasons(source).length > 0);
+  const reasonCounts = new Map(catalog.map(source => [source.id, campusFeedRecommendationReasons(source, profile).length]));
+  const recommended = catalog.filter((source) => reasonCounts.get(source.id)! > 0);
   const recommendedIds = new Set(recommended.map(source => source.id));
-  const ordered = [...catalog].sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || reasons(b).length - reasons(a).length);
+  const ordered = [...catalog].sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || reasonCounts.get(b.id)! - reasonCounts.get(a.id)!);
   const filtered = ordered.filter((source) => `${source.name} ${source.college ?? ""} ${source.topics?.join(" ") ?? ""} ${source.listUrl}`.toLowerCase().includes(query.trim().toLowerCase()));
   const save = async (skip = false): Promise<void> => {
     if (saving) return;
-    setSaving(true); setError(null);
-    try { await onSave({ profile, selectedSourceIds: skip ? initialSelected ?? [] : [...selected], ...(initialDisabled?.length ? { disabledSourceIds: initialDisabled.filter((id) => (skip ? initialSelected ?? [] : [...selected]).includes(id)) } : {}), skip }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "保存失败，请重试。你的选择还在这里。"); }
-    finally { setSaving(false); }
+    setSaving(true);
+    setError(null);
+    const selectedSourceIds = skip ? initialSelected ?? [] : [...selected];
+    const selectedIds = new Set(selectedSourceIds);
+    try {
+      await onSave({
+        profile,
+        selectedSourceIds,
+        ...(initialDisabled?.length ? { disabledSourceIds: initialDisabled.filter(id => selectedIds.has(id)) } : {}),
+        skip
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存失败，请重试。你的选择还在这里。");
+    } finally {
+      setSaving(false);
+    }
   };
   const toggle = (id: string): void => {
     const checked = !selected.has(id);

@@ -131,6 +131,16 @@ describe("academic calendar event plugins", () => {
     expect(new Set(feed.events.map((event) => event.id)).size).toBe(2);
   });
 
+  it.each([
+    ["2026-09-20T00:30:00.000Z", "2026-09-19T23:30:00.000Z"],
+    ["2026-09-20T00:30:00+08:00", "2026-09-20T00:00:00+08:00"],
+    ["2026-09-20T08:30:00+08:00", "2026-09-19T23:30:00.000Z"]
+  ])("clamps %s to the Shanghai day using timestamps", (dueAt, startAt) => {
+    const record = { ...assignmentRecord, data: { assignments: [{ ...assignmentRecord.data!.assignments[0], dueAt }] } };
+    const feed = deriveDeadlineEvents(record, "2026-09-19T00:00:00Z");
+    expect(feed.events[0]).toMatchObject({ startAt, endAt: dueAt });
+  });
+
   it("derives only assignments with a concrete deadline", () => {
     const feed = deriveDeadlineEvents(
       assignmentRecord,

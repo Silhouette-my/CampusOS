@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const electronState = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   userDataPath: "",
+  storageBackend: "keychain",
   encryptString: vi.fn(() => Buffer.from([0, 1, 2, 3, 4])),
   decryptString: vi.fn(() => "mock-api-key")
 }));
@@ -20,6 +21,7 @@ vi.mock("electron", () => ({
   },
   safeStorage: {
     isEncryptionAvailable: vi.fn(() => true),
+    getSelectedStorageBackend: () => electronState.storageBackend,
     encryptString: electronState.encryptString,
     decryptString: electronState.decryptString
   }
@@ -64,6 +66,23 @@ afterEach(async () => {
 });
 
 describe("AI Assistant IPC", () => {
+  it("refuses Linux basic_text before encrypting or persisting an API key", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "linux" });
+    electronState.storageBackend = "basic_text";
+    try {
+      await expect(invoke("campusos:assistant:settings:save", {
+        apiKey: "synthetic-api-key", provider: "openai", protocol: "openai-responses",
+        baseUrl: "https://api.openai.com/v1", model: "synthetic-model"
+      })).rejects.toMatchObject({ code: "secure-storage-unavailable" });
+      expect(electronState.encryptString).not.toHaveBeenCalled();
+      await expect(readFile(join(electronState.userDataPath, "secure", "ai-assistant.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      electronState.storageBackend = "keychain";
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   it("registers only the six formal channels and keeps the API key out of renderer results and disk plaintext", async () => {
     expect([...electronState.handlers.keys()]).toEqual([
       "campusos:assistant:settings:load",

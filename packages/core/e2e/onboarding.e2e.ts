@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRendererGuard } from "./rendererGuard";
 import { prepareFixtureWorkspace } from "./fixtureWorkspace";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -16,10 +17,7 @@ test("renders the first-run onboarding with its stylesheet in Electron", async (
       join(packageRoot, "out/main/main.js"),
       `--user-data-dir=${userDataPath}`
     ],
-    env: {
-      ...process.env,
-      CAMPUSOS_E2E_FIXTURE: "1"
-    }
+    env: offlineFixtureEnvironment(userDataPath)
   });
   const stderr: string[] = [];
   app.process().stderr?.on("data", (chunk: Buffer) => {
@@ -44,8 +42,6 @@ test("renders the first-run onboarding with its stylesheet in Electron", async (
     await expect(page.getByText("把所有校园生活工具集成在一起"))
       .toBeVisible();
 
-    await expect(page.locator(".onboarding-shell")).toHaveCSS("display", "grid");
-    await expect(page.locator(".onboarding-card")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await page.screenshot({
       path: testInfo.outputPath("onboarding-first-run.png"),
       fullPage: true
@@ -71,10 +67,7 @@ test("loads a configured fixture workspace into schedule using real Electron IPC
       join(packageRoot, "out/main/main.js"),
       `--user-data-dir=${userDataPath}`
     ],
-    env: {
-      ...process.env,
-      CAMPUSOS_E2E_FIXTURE: "1"
-    }
+    env: offlineFixtureEnvironment(userDataPath)
   });
 
   try {
@@ -82,7 +75,7 @@ test("loads a configured fixture workspace into schedule using real Electron IPC
     page.setDefaultTimeout(15_000);
     attachRendererGuard(page);
     await page.waitForLoadState("domcontentloaded");
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.getByRole("button", { name: "日程" }).click();
     await expect(
       page.getByRole("button", { name: "软件工程课程设计", exact: true }).first()

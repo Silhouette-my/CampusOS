@@ -75,7 +75,7 @@ const normalizeTarget = (value: unknown): string | NotificationActionTarget | nu
   };
 };
 
-const normalizeRecord = (value: unknown): NotificationRecord | null => {
+export const normalizeNotificationRecord = (value: unknown): NotificationRecord | null => {
   if (typeof value !== "object" || value === null) return null;
   const candidate = value as Partial<NotificationRecord>;
   if (
@@ -118,7 +118,7 @@ const newestFirst = (left: NotificationRecord, right: NotificationRecord): numbe
 const prune = (source: readonly NotificationRecord[] | null): NotificationRecord[] => {
   const now = Date.now();
   const normalized = [...new Map((source ?? [])
-    .map(normalizeRecord)
+    .map(normalizeNotificationRecord)
     .filter((entry): entry is NotificationRecord => entry !== null)
     .map((entry) => [entry.id, entry] as const)).values()]
     .map((entry) =>
@@ -148,7 +148,7 @@ const load = (): NotificationRecord[] => {
       const text = readFileSync(filePath(), "utf8");
       const parsed: unknown = text.trim() ? JSON.parse(text) : [];
       if (!Array.isArray(parsed)) throw new Error("invalid notification list");
-      legacy = parsed.map(normalizeRecord).filter((entry): entry is NotificationRecord => entry !== null);
+      legacy = parsed.map(normalizeNotificationRecord).filter((entry): entry is NotificationRecord => entry !== null);
     } catch (error) {
       if (!isMissing(error)) throw new Error("旧通知记录无法读取，原文件和 SQLite 数据已保留。请修复旧通知文件后重试。");
     }
@@ -222,7 +222,7 @@ export const markNotificationsHandledByEntities = async (
 
 export const restoreNotificationRecords = (incoming: NotificationRecord[], mode: "merge" | "replace"): NotificationRecord[] => {
   let records = load();
-  const normalized = incoming.map(normalizeRecord).filter((entry): entry is NotificationRecord => entry !== null);
+  const normalized = incoming.map(normalizeNotificationRecord).filter((entry): entry is NotificationRecord => entry !== null);
   records = mode === "replace"
     ? normalized
     : [...normalized, ...(records ?? []).filter((current) => !normalized.some((item) => item.id === current.id))];
@@ -234,7 +234,7 @@ export const addNotification = async (input: AddNotificationInput): Promise<Noti
   const now = new Date();
   const id = input.id?.slice(0, 320) || randomUUID();
   const existing = (records ?? []).find((entry) => entry.id === id);
-  const record = normalizeRecord({
+  const record = normalizeNotificationRecord({
     id,
     kind: input.kind,
     title: input.title,

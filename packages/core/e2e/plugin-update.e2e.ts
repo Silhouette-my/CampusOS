@@ -1,4 +1,5 @@
 import { prepareFixtureWorkspace } from "./fixtureWorkspace";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -149,7 +150,7 @@ test("updates a signed campusmod through a real local feed and preserves it on d
 
   const app = await electron.launch({
     args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`],
-    env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", CAMPUSOS_PLUGIN_UPDATE_FEED_URL: feedUrl }
+    env: offlineFixtureEnvironment(userDataPath, { CAMPUSOS_PLUGIN_UPDATE_FEED_URL: feedUrl })
   });
 
   try {
@@ -157,7 +158,7 @@ test("updates a signed campusmod through a real local feed and preserves it on d
     page.setDefaultTimeout(15_000);
     attachRendererGuard(page);
     await page.waitForLoadState("domcontentloaded");
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.locator('[data-activity-id="extensions"]').click();
     await page.getByRole("button", { name: "检查插件更新" }).click();
     await expect(page.getByText("Update Fixture · v2.0.0", { exact: true })).toBeVisible();

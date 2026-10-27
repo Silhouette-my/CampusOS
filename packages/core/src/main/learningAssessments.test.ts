@@ -7,6 +7,30 @@ import { createEmptyWorkspaceSnapshot, mergeCalendarEventsIntoWorkspace } from "
 const course = { sourceId: "9", name: "Fixture course", academicYearId: null, semesterId: null, semesterName: null };
 const ok = (payload: unknown) => ({ ok: true as const, body: JSON.stringify(payload) });
 describe("learning assessment refresh", () => {
+  it("keeps the first cached submission and course assessments when their queries fail", async () => {
+    const publications: Array<{ capability: string; data: unknown }> = [];
+    const previousHomework = { sourceId: "1", title: "Homework", courseName: course.name, dueAt: "2026-09-20T02:00:00Z", submissionStatus: "submitted" as const };
+    const previousQuiz = { sourceId: "quiz:9:2", title: "Quiz", courseName: course.name, dueAt: "2026-09-20T03:00:00Z", activityType: "quiz" as const };
+    const connector = createZjuLearningConnector({
+      loadAcademicProfileProof: async () => ({ studentId: "fixture-account" }),
+      fetchSemesters: async () => ok({ semesters: [] }),
+      fetchCoursesPage: async () => ok({ pages: 1, courses: [{ id: 9, name: course.name }] }),
+      fetchAssignments: async () => ok({ todo_list: [] }),
+      fetchCourseActivities: async () => ok({ activities: [{ id: 1, type: "homework", title: "Homework", end_time: "2026-09-20 10:00:00" }] }),
+      fetchCourseAssessment: async () => ({ ok: false, message: "synthetic query failure" }),
+      loadCachedAssignments: async () => ({ assignments: [previousHomework, { ...previousHomework, submissionStatus: "pending" }, previousQuiz] }),
+      loadCachedMaterials: async () => null,
+      publish: async publication => { publications.push(publication); },
+      registerRefreshJob: () => () => undefined,
+      now: () => new Date("2026-09-17T00:00:00Z")
+    });
+    await connector.activate({ pluginId: connector.manifest.id, grantedPermissions: connector.manifest.permissions, bindings: {} });
+    const data = publications.find(publication => publication.capability === "learning.assignments@1")?.data as LearningAssignmentsData;
+    expect(data.assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceId: "1", submissionStatus: "submitted" }), expect.objectContaining(previousQuiz)
+    ]));
+  });
+
   it("uses explicit submission state and retains published future quizzes", async () => {
     const publications: unknown[] = [];
     const connector = createZjuLearningConnector({

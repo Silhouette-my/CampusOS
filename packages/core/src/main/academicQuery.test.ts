@@ -202,6 +202,30 @@ describe("buildAcademicQueryContext", () => {
     expect(result.payload.calendarEvents).toEqual([]);
     expect(result.evidenceSources.every((source) => source.state === "unavailable")).toBe(true);
   });
+
+  it("does not send another account's cached data when the verified account has no record", async () => {
+    const reader = createReader({
+      readCapability: vi.fn(async (capability: string) => capability === "academic.grades@1"
+        ? [record("academic.grades@1", grades, { accountId: "previous-student" })]
+        : [])
+    });
+    const result = await buildAcademicQueryContext(reader, () => new Date("2026-08-05T00:00:00.000Z"));
+    expect(result.payload.grades).toEqual([]);
+    expect(result.evidenceSources.every((source) => source.state === "unavailable")).toBe(true);
+  });
+
+  it("retains the latest shared record fallback without selecting another account", async () => {
+    const reader = createReader({
+      readCapability: vi.fn(async (capability: string) => capability === "academic.grades@1" ? [
+        record("academic.grades@1", grades, { accountId: "previous-student", updatedAt: "2026-08-06T00:00:00.000Z" }),
+        record("academic.grades@1", grades, { accountId: null, updatedAt: "2026-08-04T00:00:00.000Z" }),
+        record("academic.grades@1", grades, { accountId: null, updatedAt: "2026-08-05T00:00:00.000Z" })
+      ] : [])
+    });
+    const result = await buildAcademicQueryContext(reader, () => new Date("2026-08-05T00:00:00.000Z"));
+    expect(result.payload.grades).toHaveLength(1);
+    expect(result.evidenceSources.find((source) => source.capability === "academic.grades@1")?.capturedAt).toBe("2026-08-05T00:00:00.000Z");
+  });
 });
 
 describe("validateAcademicQuery", () => {

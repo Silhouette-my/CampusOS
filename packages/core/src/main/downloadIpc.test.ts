@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CampusDownloadPreferences, CampusDownloadTask } from "@campusos/shared";
 
@@ -117,9 +118,9 @@ describe("download IPC", () => {
   it("keeps the current directory when saving sound settings and applies a chosen download directory", async () => {
     const current = {
       completionSound: true,
-      downloadDirectory: "C:\\CampusOS\\downloads"
+      downloadDirectory: resolve("test-downloads")
     };
-    const selected = "D:\\Courseware";
+    const selected = resolve("test-courseware");
     const loadPreferences = vi.fn(async () => current);
     const savePreferences = vi.fn(async (input: CampusDownloadPreferences) => input);
     const selectDownloadDirectory = vi.fn(async () => selected);

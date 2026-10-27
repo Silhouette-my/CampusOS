@@ -1,0 +1,6 @@
+{
+  "fixtureSource": "pta",
+  "records": [
+    { "externalId": "synthetic-problem-set-1", "title": "合成习题集", "status": "unknown", "dueAt": "2026-10-20T16:00:00+08:00" }
+  ]
+}

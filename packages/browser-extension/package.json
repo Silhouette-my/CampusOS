@@ -1,0 +1,8 @@
+{
+  "name": "@campusos/browser-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

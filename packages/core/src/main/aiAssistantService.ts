@@ -462,7 +462,10 @@ export const createAiAssistantService = ({ vault, fetchFn = fetch, now = () => n
         if (!academicData) return createDegradedAcademicQuery(text, source, "unavailable", now);
         const studentId = await academicData.loadVerifiedStudentId();
         if (studentId === null) return createDegradedAcademicQuery(text, source, "unverified", now);
-        const { evidenceSources, payload } = await buildAcademicQueryContext(academicData, now);
+        const { evidenceSources, payload } = await buildAcademicQueryContext(academicData, now, studentId);
+        if (await academicData.loadVerifiedStudentId() !== studentId) {
+          throw new AiAssistantServiceError("invalid-input", "学业账号已变更，请重新提问。");
+        }
         const hasData = evidenceSources.some((candidate) => candidate.state !== "unavailable");
         if (!hasData) return createDegradedAcademicQuery(text, source, "no-data", now);
         const raw = await runStructuredWith(profile, apiKey, {

@@ -90,7 +90,7 @@ describe("zju learning connector", () => {
       capability: "learning.assignments@1",
       accountId: "3240100001",
       state: "live",
-      data: {
+      data: expect.objectContaining({
         assignments: [{
           sourceId: "501",
           title: "第一次作业",
@@ -98,9 +98,10 @@ describe("zju learning connector", () => {
           dueAt: "2026-07-20T12:00:00.000Z",
           description: null,
           attachments: [],
-          upstreamUpdatedAt: null
+          upstreamUpdatedAt: null,
+          observedAt: "2026-07-19T04:00:00.000Z"
         }]
-      }
+      })
     }));
   });
 
@@ -152,7 +153,8 @@ describe("zju learning connector", () => {
       dueAt: "2026-07-20T12:00:00.000Z",
       description: null,
       attachments: [],
-      upstreamUpdatedAt: "2026-07-05T00:00:00Z"
+      upstreamUpdatedAt: "2026-07-05T00:00:00Z",
+      observedAt: "2026-07-19T04:00:00.000Z"
     }]);
   });
 

@@ -1,3 +1,6 @@
+import { registerHubRuntime } from "./hubRuntime";
+import { installFixtureOfflineNetworkGuard } from "../../scripts/offline-network-guard.mjs";
+if (process.env.CAMPUSOS_FIXTURE_OFFLINE === "1") installFixtureOfflineNetworkGuard();
 import { app, BrowserWindow, screen, shell } from "electron";
 import { randomUUID } from "node:crypto";
 import type { AiAssistantExtractedField, AiAssistantExtractionResult, DesktopPetInput } from "@campusos/shared";
@@ -78,8 +81,32 @@ import { registerFeedbackHandlers } from "./feedbackIpc";
 import { registerAnalyticsHandlers } from "./analyticsIpc";
 import { createAccountProfileStore } from "./accountProfileStore";
 import { getAccountBrowserSession } from "./accountBrowserSession";
+import { resolveOfflineFixtureUserDataPath } from "./fixtureUserDataPath";
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
+if (app.isPackaged && ["campusos-local-test", "CampusOS Local Test"].includes(app.getName()) && process.env.CAMPUSOS_FIXTURE_OFFLINE !== "1") {
+  app.setPath("userData", join(app.getPath("appData"), "CampusOS Local Test"));
+}
+
+if (process.env.CAMPUSOS_FIXTURE_OFFLINE === "1") {
+  app.commandLine.appendSwitch("disable-webrtc");
+  app.commandLine.appendSwitch("disable-quic");
+  app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND, EXCLUDE localhost");
+  const userDataArguments = process.argv.flatMap((argument, index) =>
+    argument.startsWith("--user-data-dir=")
+      ? [argument.slice("--user-data-dir=".length)]
+      : argument === "--user-data-dir" && process.argv[index + 1]
+        ? [process.argv[index + 1] as string]
+        : []
+  );
+  if (userDataArguments.length !== 1) {
+    throw new Error("Offline fixture startup requires exactly one --user-data-dir argument.");
+  }
+  app.setPath("userData", resolveOfflineFixtureUserDataPath(
+    process.env.CAMPUSOS_FIXTURE_USER_DATA,
+    userDataArguments[0]
+  ));
+}
 
 // Windows 的任务栏按钮、固定图标与通知身份由 AppUserModelID 决定，跟窗口图标无关。
 // 不设置时 Electron 用 `electron.app.<exe ProductName>`：开发态落到 electron.exe，任务栏
@@ -181,7 +208,7 @@ const createMainWindow = async (): Promise<BrowserWindow> => {
 
   await attachMainWindowLifecycle(window);
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://") || url.startsWith("http://")) {
+    if (process.env.CAMPUSOS_FIXTURE_OFFLINE !== "1" && (url.startsWith("https://") || url.startsWith("http://"))) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
@@ -385,6 +412,7 @@ const startCampusApp = (): void => {
       }
     }));
     registerCampusWorkspaceHandlers({ onSynced: writeDeskCalendarFeed });
+    await registerHubRuntime();
     registerPluginRuntimeHandlers();
     registerDiagnosticHandlers({
       probeSource: async (sourceId) => pluginRefreshCoordinator.runOne(sourceId)

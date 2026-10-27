@@ -188,15 +188,19 @@ const collectHomeworkActivities = (
 };
 
 /** Independently parsed protocol facts; see research/learning-assessments-2026-09.md. */
-export const parseLearningSubmissionStatus = (body: string): Map<string, "submitted" | "pending" | "unknown"> => {
+const parseLearningSubmissionFacts = (body: string): Map<string, { status: "submitted" | "pending" | "unknown"; rawStatus: string | null }> => {
   const payload = parseJsonObject(body, "作业提交状态");
   if (payload.homework_activities === null) return new Map();
   if (!Array.isArray(payload.homework_activities)) throw new Error("作业提交状态结构无效。");
   return new Map(payload.homework_activities.flatMap((value) => {
     const item = asRecord(value); const id = asText(item?.id);
-    return item && id ? [[id, item.status_code === "submitted" ? "submitted" as const : item.status_code === "absent" ? "pending" as const : "unknown" as const] as const] : [];
+    return item && id ? [[id, { status: item.status_code === "submitted" ? "submitted" as const : item.status_code === "absent" ? "pending" as const : "unknown" as const,
+      rawStatus: typeof item.status_code === "string" ? item.status_code : null }] as const] : [];
   }));
 };
+
+export const parseLearningSubmissionStatus = (body: string): Map<string, "submitted" | "pending" | "unknown"> =>
+  new Map([...parseLearningSubmissionFacts(body)].map(([id, fact]) => [id, fact.status]));
 
 export const parseLearningAssessments = (examsBody: string, submittedBody: string, classroomsBody: string, course: LearningCourseRecord, now: string): LearningAssignmentRecord[] => {
   const exams = parseJsonObject(examsBody, "小测").exams;
@@ -263,7 +267,10 @@ const mergeAssignments = (
       byIdentity.set(key, existing ? { ...item, sourceId: existing.sourceId } : item);
     } else if (item.submissionStatus !== undefined) {
       byIdentity.set(key, { ...existing, description: item.description ?? existing.description,
-        attachments: item.attachments ?? existing.attachments, submissionStatus: item.submissionStatus });
+        attachments: item.attachments ?? existing.attachments, submissionStatus: item.submissionStatus,
+        observedAt: item.observedAt ?? existing.observedAt,
+        submissionObservedAt: item.submissionObservedAt,
+        submissionRawStatus: item.submissionRawStatus });
     }
   }
   return [...byIdentity.values()];
@@ -512,21 +519,40 @@ export const createZjuLearningConnector = ({
       // publishing a new list; a partial directory must not replace the last snapshot.
       const homework: LearningAssignmentRecord[] = [];
       const previousAssignments = await loadCachedAssignments(accountId);
+      const previousBySourceId = new Map<string, LearningAssignmentRecord>();
+      const previousAssessmentsByCourse = new Map<string, LearningAssignmentRecord[]>();
+      for (const item of previousAssignments?.assignments ?? []) {
+        if (!previousBySourceId.has(item.sourceId)) previousBySourceId.set(item.sourceId, item);
+        if (item.activityType !== "quiz" && item.activityType !== "classroom") continue;
+        const entries = previousAssessmentsByCourse.get(item.courseName) ?? [];
+        entries.push(item);
+        previousAssessmentsByCourse.set(item.courseName, entries);
+      }
       let assessmentFailures = 0;
       const materials = (await mapWithConcurrency(courses, 4, async (course, index) => {
         try {
           const result = await fetchCourseActivities(course.sourceId);
           if (!result.ok) throw new Error(result.message);
-          const courseHomework = collectHomeworkActivities(result.body, course);
+          const courseHomework: LearningAssignmentRecord[] = collectHomeworkActivities(result.body, course).map(item => ({ ...item, observedAt: updatedAt }));
           if (fetchCourseAssessment) {
             try {
               const statusResult = await fetchCourseAssessment(course.sourceId, "homework-submissions");
               if (!statusResult.ok) throw new Error("Submission state unavailable");
-              const statuses = parseLearningSubmissionStatus(statusResult.body);
-              for (const item of courseHomework) item.submissionStatus = statuses.get(item.sourceId) ?? "unknown";
+              const statuses = parseLearningSubmissionFacts(statusResult.body);
+              for (const item of courseHomework) {
+                const fact = statuses.get(item.sourceId);
+                item.submissionStatus = fact?.status ?? "unknown";
+                item.submissionObservedAt = updatedAt;
+                item.submissionRawStatus = fact?.rawStatus ?? undefined;
+              }
             } catch {
               assessmentFailures++;
-              for (const item of courseHomework) item.submissionStatus = previousAssignments?.assignments.find(previous => previous.sourceId === item.sourceId)?.submissionStatus ?? "unknown";
+              for (const item of courseHomework) {
+                const previous = previousBySourceId.get(item.sourceId);
+                item.submissionStatus = previous?.submissionStatus ?? "unknown";
+                item.submissionObservedAt = previous?.submissionObservedAt;
+                item.submissionRawStatus = previous?.submissionRawStatus;
+              }
             }
             if (!course.isClosed) {
               try {
@@ -538,7 +564,7 @@ export const createZjuLearningConnector = ({
                 courseHomework.push(...parseLearningAssessments(exams.body, submitted.body, classrooms.body, course, updatedAt));
               } catch {
                 assessmentFailures++;
-                courseHomework.push(...(previousAssignments?.assignments ?? []).filter(item => item.courseName === course.name && (item.activityType === "quiz" || item.activityType === "classroom")));
+                courseHomework.push(...(previousAssessmentsByCourse.get(course.name) ?? []));
               }
             }
           }
@@ -621,7 +647,10 @@ export const createZjuLearningConnector = ({
         accountId,
         state: assessmentWarning ? "cache" : "live",
         updatedAt,
-        data: { assignments },
+        data: { assignments: assignments.map(item => ({ ...item, observedAt: item.observedAt ?? item.assessmentObservedAt ?? updatedAt })),
+          sync: { scope: "visible-courses-and-todos", scopeDescription: "当前账号可见课程作业及待办；不声明删除语义",
+            observedAt: updatedAt, coverage: assessmentWarning || !todosParsed ? "partial" : "unknown",
+            gapDetected: Boolean(assessmentWarning) || !todosParsed, removalSemantics: false } },
         message: `作业探针：${todoNote}；逐课作业 ${homework.length} 条；按作业归并后 ${assignments.length} 条（含可信截止时间 ${withDueAt} 条；同名作业多 DDL 组 ${multiDeadline} 组；有说明 ${withDescription} 条；有附件 ${withAttachments} 条）。${assessmentWarning ?? ""}`
       });
       return { status: assessmentWarning ? "cache" : "live", message: assessmentWarning };

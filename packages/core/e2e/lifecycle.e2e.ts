@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRendererGuard } from "./rendererGuard";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const launch = (userDataPath: string, extraArgs: string[] = []): Promise<ElectronApplication> => electron.launch({
   args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`, ...extraArgs],
-  env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" }
+  env: offlineFixtureEnvironment(userDataPath)
 });
 
 
@@ -26,7 +27,7 @@ test("persists close choice, window bounds, hidden startup, and rejects off-scre
     page.setDefaultTimeout(15_000);
     attachRendererGuard(page);
     await page.waitForLoadState("domcontentloaded");
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
 
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: true }) as never;

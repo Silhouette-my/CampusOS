@@ -1,10 +1,6 @@
 /*
- * Quality-development family of the ZJU unified-auth client.
- *
- * Split out of zjuUnifiedAuth.ts. The bodies are the
- * originals with only mechanical renames: the session maps belong to this class and the
- * shared request/CAS helpers arrive through the injected host. DekT needs a separate
- * cookie jar and hands back the authenticated profile the login flow reports.
+ * Quality-development service: verifies the authenticated profile in an isolated
+ * cookie jar, single-flights sessions and invalidates pending work when cleared.
  */
 import { computeRequestFingerprint } from "./requestFingerprint";
 import { QUALITY_DEVELOPMENT_CONTEXT_URL, QUALITY_DEVELOPMENT_PRACTICE_ACCEPT, QUALITY_DEVELOPMENT_PRACTICE_TIMEOUT_MS, QUALITY_DEVELOPMENT_PRACTICE_URL, QUALITY_DEVELOPMENT_PROFILE_URL, QUALITY_DEVELOPMENT_SERVICE_URL, ZJU_AUTH_LOGIN_URL } from "./zjuAuthConfig";
@@ -13,17 +9,20 @@ import type { ZjuAuthCredentials, ZjuAuthenticatedProfile, ZjuQualityDevelopment
 import { CookieJar, cookieHeaderHasName, getHeader, getHeaderValues } from "./zjuAuthCookies";
 import { isAuthenticatedQualityContext, isRedirect, parseAuthenticatedProfile, serviceBodyIndicatesExpiredSession, validateQualityDevelopmentCallback, validateStatus } from "./zjuAuthParsing";
 import type { ZjuAuthRequestHost } from "./zjuAuthHost";
+import { ZjuSessionEpoch } from "./zjuAuthSession";
 
 export class ZjuQualityApi {
   readonly #host: ZjuAuthRequestHost;
   readonly #sessions = new Map<string, CookieJar>();
   readonly #pendingSessions = new Map<string, Promise<CookieJar>>();
+  readonly #epoch = new ZjuSessionEpoch();
 
   constructor(host: ZjuAuthRequestHost) {
     this.#host = host;
   }
 
   clear(): void {
+    this.#epoch.invalidate();
     this.#sessions.clear();
     this.#pendingSessions.clear();
   }
@@ -45,11 +44,13 @@ export class ZjuQualityApi {
     username: string,
     authenticatedAt: string
   ): Promise<{ profile: ZjuAuthenticatedProfile; session: CookieJar }> {
+    const epoch = this.#epoch.capture();
     const serviceLoginUrl = new URL(ZJU_AUTH_LOGIN_URL);
     serviceLoginUrl.searchParams.set("service", QUALITY_DEVELOPMENT_SERVICE_URL);
     const serviceResponse = await this.#host.request("GET", serviceLoginUrl.href, {
       cookie: casCookies.header(serviceLoginUrl.href)
     });
+    this.#epoch.assertCurrent(epoch);
     const location = getHeader(serviceResponse.headers, "location");
     if (!isRedirect(serviceResponse.status) || !location) {
       throw new ZjuUnifiedAuthError(
@@ -62,6 +63,7 @@ export class ZjuQualityApi {
     const callback = new URL(location, QUALITY_DEVELOPMENT_SERVICE_URL);
     validateQualityDevelopmentCallback(callback);
     const callbackResponse = await this.#host.request("GET", callback.href);
+    this.#epoch.assertCurrent(epoch);
     const qualityCookies = new CookieJar();
     qualityCookies.store(
       callback.href,
@@ -95,6 +97,7 @@ export class ZjuQualityApi {
         }
       }
     );
+    this.#epoch.assertCurrent(epoch);
     qualityCookies.store(
       QUALITY_DEVELOPMENT_CONTEXT_URL,
       getHeaderValues(contextResponse.headers, "set-cookie")
@@ -126,6 +129,7 @@ export class ZjuQualityApi {
         }
       }
     );
+    this.#epoch.assertCurrent(epoch);
     validateStatus(profileResponse, "素质拓展个人汇总接口");
     return {
       profile: parseAuthenticatedProfile(
@@ -141,6 +145,7 @@ export class ZjuQualityApi {
     credentials: ZjuAuthCredentials,
     request: ZjuQualityDevelopmentServiceRequest
   ): Promise<ZjuQualityDevelopmentServiceResponse> {
+    const epoch = this.#epoch.capture();
     const requestUrl = request.operation === "practice"
       ? QUALITY_DEVELOPMENT_PRACTICE_URL
       : QUALITY_DEVELOPMENT_PROFILE_URL;
@@ -155,6 +160,7 @@ export class ZjuQualityApi {
       // A single in-flight login consumes a CAS ticket once; this map is the
       // TypeScript single-flight adaptation for concurrent practice/summary calls.
       const session = await this.#getSession(credentials);
+      this.#epoch.assertCurrent(epoch);
 
       const response = await this.#host.request("GET", requestUrl, {
         cookie: session.header(requestUrl),
@@ -171,6 +177,7 @@ export class ZjuQualityApi {
           ? QUALITY_DEVELOPMENT_PRACTICE_TIMEOUT_MS
           : this.#host.timeoutMs
       });
+      this.#epoch.assertCurrent(epoch);
       session.store(requestUrl, getHeaderValues(response.headers, "set-cookie"));
 
       const expired = response.status === 401 ||
@@ -207,12 +214,15 @@ export class ZjuQualityApi {
     const pending = this.#pendingSessions.get(username);
     if (pending) return pending;
 
+    const epoch = this.#epoch.capture();
     const operation = this.#host.authenticateCas(credentials).then(async (cas) => {
+      this.#epoch.assertCurrent(epoch);
       const connected = await this.#connect(
         cas.cookies,
         username,
         this.#host.now().toISOString()
       );
+      this.#epoch.assertCurrent(epoch);
       this.#sessions.set(username, connected.session);
       return connected.session;
     });

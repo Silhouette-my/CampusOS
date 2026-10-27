@@ -56,14 +56,12 @@ const latestCachedRecord = <T>(
   records: readonly CapabilityRecord<T>[],
   providerId: string
 ): T | null => {
-  const candidates = records.filter(
-    (candidate) =>
-      candidate.providerId === providerId && candidate.data !== null
-  );
-  if (candidates.length === 0) return null;
-  return [...candidates].sort((left, right) =>
-    right.updatedAt.localeCompare(left.updatedAt)
-  )[0].data;
+  let latest: CapabilityRecord<T> | null = null;
+  for (const candidate of records) {
+    if (candidate.providerId !== providerId || candidate.data === null) continue;
+    if (!latest || candidate.updatedAt.localeCompare(latest.updatedAt) > 0) latest = candidate;
+  }
+  return latest?.data ?? null;
 };
 
 const formatUndergraduateRequestFailure = (error: unknown): string => {

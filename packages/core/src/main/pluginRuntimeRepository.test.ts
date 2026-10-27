@@ -242,7 +242,7 @@ describe("plugin runtime repository", () => {
       ...calendar,
       id: "org.campusos.academic",
       name: "academic",
-      displayName: "å­¦ä¸š",
+      displayName: "学业",
       permissions: [],
       requires: [],
       optionalRequires: []

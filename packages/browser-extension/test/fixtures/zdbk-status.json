@@ -1,0 +1,6 @@
+{
+  "fixtureSource": "zdbk",
+  "records": [
+    { "externalId": "synthetic-application-1", "title": "合成办事事项", "status": "open" }
+  ]
+}

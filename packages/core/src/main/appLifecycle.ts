@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   AppLifecycleSettings,
   AppLifecycleSettingsPatch,
@@ -18,6 +19,8 @@ import type {
 import type { AppNavigationRequest } from "@campusos/shared";
 import { registerTrustedIpcHandler } from "./trustedIpc";
 import { CAMPUS_LOGIN_ITEM_ARGS } from "./loginItemSettings";
+import { resolveCampusIconPath } from "./campusIconPath";
+import { isOfflineFixtureRequestAllowed } from "./offlineFixtureRequestPolicy";
 import {
   launchDeskCalendar,
   closeDeskCalendar,
@@ -27,11 +30,21 @@ import {
 } from "./deskCalendarHost";
 
 const SETTINGS_FILE = "app-lifecycle.json";
+const isOfflineFixture = (): boolean => process.env.CAMPUSOS_FIXTURE_OFFLINE === "1";
 let settings: AppLifecycleSettings | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let appIsQuitting = false;
 let desktopPetActions: { isVisible: () => boolean; toggle: () => void | Promise<void> } | null = null;
+
+if (process.env.CAMPUSOS_FIXTURE_OFFLINE === "1") {
+  const rendererRoot = join(dirname(fileURLToPath(import.meta.url)), "../renderer");
+  app.on("session-created", (session) => {
+    session.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: !isOfflineFixtureRequestAllowed(details.url, rendererRoot) });
+    });
+  });
+}
 
 const settingsPath = (): string => join(app.getPath("userData"), "settings", SETTINGS_FILE);
 
@@ -63,14 +76,12 @@ const loadSettings = async (): Promise<AppLifecycleSettings> => {
   if (settings) return { ...settings };
   try {
     settings = normalizeSettings(JSON.parse(await readFile(settingsPath(), "utf8")));
-  } catch (error) {
-    if (!(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")) {
-      settings = defaults();
-    } else {
-      settings = defaults();
-    }
+  } catch {
+    settings = defaults();
   }
-  app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin, args: settings.launchAtLogin ? CAMPUS_LOGIN_ITEM_ARGS : [] });
+  if (!isOfflineFixture()) {
+    app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin, args: settings.launchAtLogin ? CAMPUS_LOGIN_ITEM_ARGS : [] });
+  }
   return { ...settings };
 };
 
@@ -84,10 +95,12 @@ const persistSettings = async (patch: AppLifecycleSettingsPatch): Promise<AppLif
   await rename(temporary, target);
   settings = next;
   if (patch.launchAtLogin !== undefined) {
-    app.setLoginItemSettings({
-      openAtLogin: next.launchAtLogin,
-      args: next.launchAtLogin ? CAMPUS_LOGIN_ITEM_ARGS : []
-    });
+    if (!isOfflineFixture()) {
+      app.setLoginItemSettings({
+        openAtLogin: next.launchAtLogin,
+        args: next.launchAtLogin ? CAMPUS_LOGIN_ITEM_ARGS : []
+      });
+    }
     enforceDeskCalendarAutoStartDependency(next.launchAtLogin);
   }
   return { ...next };
@@ -112,21 +125,13 @@ export const navigateCampusMainWindow = (
   return true;
 };
 
-const developmentTrayIconPath = (): string => {
-  let currentPath = app.getAppPath();
-  while (true) {
-    const candidate = join(currentPath, "build", "icon.ico");
-    if (existsSync(candidate)) return candidate;
-    const parentPath = dirname(currentPath);
-    if (parentPath === currentPath) break;
-    currentPath = parentPath;
-  }
-  throw new Error("CampusOS tray icon is missing from the development workspace.");
-};
-
-export const campusIconPath = (): string => app.isPackaged
-  ? join(process.resourcesPath, "icon.ico")
-  : developmentTrayIconPath();
+export const campusIconPath = (): string => resolveCampusIconPath({
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  exists: existsSync
+});
 
 export const rebuildTrayMenu = async (): Promise<void> => {
   if (!tray) return;

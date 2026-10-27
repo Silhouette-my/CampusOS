@@ -10,7 +10,8 @@ const electronState = vi.hoisted(() => ({
   webContentsSend: vi.fn()
 }));
 const workspaceState = vi.hoisted(() => ({
-  snapshot: null as CampusWorkspaceSnapshot | null
+  snapshot: null as CampusWorkspaceSnapshot | null,
+  updateHubWork: vi.fn(async () => undefined)
 }));
 const tasksState = vi.hoisted(() => ({
   tasks: [] as LocalTaskRecord[]
@@ -51,7 +52,8 @@ vi.mock("./campusWorkspaceStore", () => ({
   hydrateCampusWorkspace: async () => {
     if (!workspaceState.snapshot) throw new Error("test workspace not initialized");
     return { snapshot: workspaceState.snapshot };
-  }
+  },
+  updateHubWorkFromCalendarCompletion: workspaceState.updateHubWork
 }));
 vi.mock("./scheduleIpc", () => ({
   loadScheduleTasks: () => ({ tasks: tasksState.tasks, updatedAt: "2026-01-01T00:00:00.000Z" }),
@@ -122,6 +124,8 @@ beforeEach(async () => {
   mutateTask.mockReset();
   pinWindow.mockReset();
   tasksState.tasks = [];
+  workspaceState.updateHubWork.mockReset();
+  workspaceState.updateHubWork.mockResolvedValue(undefined);
   calState.statutoryHolidays = [];
   calState.makeupDays = [];
   workspaceState.snapshot = {
@@ -204,7 +208,7 @@ describe("desk calendar host", () => {
       theme: string;
       weeks: Record<string, number>;
       currentWeek: number | null;
-    }>("campusos:desk-calendar:data");
+    }>("campusos:desk-calendar:data", { startAt: "2026-09-01", endAt: "2026-10-11" });
 
     expect(data.theme).toBe("light");
     // 课程与截止
@@ -267,6 +271,19 @@ describe("desk calendar host", () => {
       reminderMode: "custom", reminderAt: "2026-09-10T08:20+08:00",
       startAt: "2026-09-10T09:00+08:00", endAt: "2026-09-10T10:00+08:00"
     }));
+  });
+
+  it("mirrors source event completion to local Hub work using the canonical event id", async () => {
+    const id = "org.campusos.deadline-assistant:assignment-1";
+    await expect(invoke<{ ok: boolean }>("campusos:desk-calendar:save-event", {
+      id, origin: "upstream", date: "2026-09-10", title: "Assignment", completed: true
+    })).resolves.toEqual({ ok: true });
+    expect(workspaceState.updateHubWork).toHaveBeenLastCalledWith(id, true);
+
+    await invoke("campusos:desk-calendar:save-event", {
+      id, origin: "upstream", date: "2026-09-10", title: "Assignment", completed: false
+    });
+    expect(workspaceState.updateHubWork).toHaveBeenLastCalledWith(id, false);
   });
 
   it("rejects an event with a missing title", async () => {

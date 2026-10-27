@@ -15,7 +15,8 @@ export interface BriefStore {
   loadProfile: () => Promise<BriefProfile | null>;
   saveProfile: (profile: BriefProfile) => Promise<BriefProfile>;
   loadSnapshot: () => Promise<StoredBriefSnapshot | null>;
-  saveSnapshot: (snapshot: BriefSnapshot) => Promise<void>;
+  /** Commit consumed items with the snapshot so a failed generation stays retryable. */
+  saveSnapshot: (snapshot: BriefSnapshot, consumedItems?: readonly BriefCachedItem[]) => Promise<void>;
   /** Returns true when the item was newly inserted. */
   upsertItem: (item: BriefCachedItem) => Promise<boolean>;
   findItem: (fingerprint: string) => Promise<BriefCachedItem | null>;
@@ -55,8 +56,11 @@ export const createBriefStore = ({
       ? { snapshot: stored.snapshot, savedAt: stored.savedAt }
       : null;
   },
-  saveSnapshot: async (snapshot) => {
-    database.saveBriefSnapshot(snapshot, new Date().toISOString());
+  saveSnapshot: async (snapshot, consumedItems = []) => {
+    database.transaction(() => {
+      for (const item of consumedItems) database.upsertBriefItem(item);
+      database.saveBriefSnapshot(snapshot, new Date().toISOString());
+    });
   },
   upsertItem: async (item) => database.upsertBriefItem(item),
   findItem: async (fingerprint) => database.findBriefItem(fingerprint)

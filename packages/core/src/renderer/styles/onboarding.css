@@ -13,7 +13,7 @@
   display: grid;
   min-height: 100dvh;
   grid-template-columns: minmax(19rem, 0.82fr) minmax(0, 1.18fr);
-  background: #f3f4ef;
+  background: var(--paper-muted);
 }
 
 .onboarding-aside {
@@ -117,9 +117,9 @@
   width: min(680px, 100%);
   flex-direction: column;
   gap: 38px;
-  border: 1px solid #dce0d9;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--paper);
   box-shadow: 0 18px 42px rgba(37, 52, 56, 0.1);
   padding: 42px;
 }
@@ -128,7 +128,7 @@
 
 .onboarding-progress {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -368,7 +368,7 @@
 
 .onboarding-plugin-badge.is-active {
   border-color: var(--success);
-  background: #e5f0ea;
+  background: var(--success-wash);
   color: var(--success);
 }
 
@@ -387,7 +387,7 @@
   place-items: center;
   border: 2px solid var(--success);
   border-radius: 6px;
-  background: #e5f0ea;
+  background: var(--success-wash);
   color: var(--success);
   font-family: var(--font-display);
   font-size: 1.6rem;
@@ -468,7 +468,8 @@
     grid-template-columns: 1fr;
   }
 
-  .onboarding-step-label {
-    font-size: 0.65rem;
+  .onboarding-progress {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 12px;
   }
 }

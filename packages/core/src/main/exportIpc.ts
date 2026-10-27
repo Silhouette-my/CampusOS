@@ -6,6 +6,7 @@ import { registerTrustedIpcHandler } from "./trustedIpc";
 
 const MAX_PNG_BYTES = 20 * 1024 * 1024;
 const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
+const MAX_PNG_CONTENT_LENGTH = Math.ceil(MAX_PNG_BYTES / 3) * 4 + "data:image/png;base64,".length;
 
 const isExportSaveInput = (value: unknown): value is ExportSaveInput => {
   if (typeof value !== "object" || value === null) return false;
@@ -15,7 +16,7 @@ const isExportSaveInput = (value: unknown): value is ExportSaveInput => {
     candidate.suggestedName.length > 0 &&
     candidate.suggestedName.length <= 255 &&
     typeof candidate.content === "string" &&
-    candidate.content.length <= MAX_MARKDOWN_BYTES * 2 &&
+    candidate.content.length <= (candidate.kind === "png" ? MAX_PNG_CONTENT_LENGTH : MAX_MARKDOWN_BYTES * 2) &&
     (candidate.kind === "markdown" || candidate.kind === "png")
   );
 };

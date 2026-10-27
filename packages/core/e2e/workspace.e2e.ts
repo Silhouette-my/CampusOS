@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRendererGuard } from "./rendererGuard";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -132,17 +133,14 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
       join(packageRoot, "out/main/main.js"),
       `--user-data-dir=${userDataPath}`
     ],
-    env: {
-      ...process.env,
-      CAMPUSOS_E2E_FIXTURE: "1"
-    }
+    env: offlineFixtureEnvironment(userDataPath)
   });
 
   try {
     const page = await app.firstWindow({ timeout: 10_000 });
     attachRendererGuard(page);
     await page.setViewportSize({ width: 1440, height: 960 });
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await expect.poll(async () => {
       try {
         const cached = JSON.parse(

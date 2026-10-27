@@ -13,17 +13,16 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CampusFeedScheduleCandidate, CampusFeedSnapshot, FeedItemRecord, FeedSourceDescriptor, PluginComponentProps } from "@campusos/shared";
-import { extractMeetingNumber } from "@campusos/shared";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Toaster } from "@/components/ui/sonner";
 import { CampusFeedAiSettings } from "./CampusFeedAiSettings";
 import { CampusFeedOnboarding } from "./CampusFeedOnboarding";
 import { CampusFeedSubscriptions } from "./CampusFeedSubscriptions";
+import { CampusFeedScheduleDialog } from "./CampusFeedScheduleDialog";
 
 type FeedTab = "feed" | "sources" | "settings";
 
@@ -44,20 +43,6 @@ const formatTime = (value: string | null): string => {
 
 const formatLastRefresh = (value: string): string =>
   new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai" }).format(new Date(value));
-
-const formatCandidateTime = (value: string | null): string => {
-  if (!value) return "时间待定";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "时间待定";
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Asia/Shanghai"
-  }).format(date);
-};
 
 let globalFeedSnapshotCache: CampusFeedSnapshot | null = null;
 
@@ -198,7 +183,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
   };
 
   const sourceNameOf = (sourceId: string): string =>
-    sources.find((source) => source.id === sourceId)?.name ?? sourceId;
+    sourcesById.get(sourceId)?.name ?? sourceId;
 
   const saveKeywords = async (keywords: string[]): Promise<void> => {
     if (!feed || savingNotifications) return;
@@ -243,11 +228,11 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
     }
   };
 
-  const importCandidates = async (): Promise<void> => {
+  const importCandidates = async (candidates: CampusFeedScheduleCandidate[]): Promise<void> => {
     if (!feed || importing) return;
     setImporting(true);
     try {
-      const result = await feed.createScheduleTasks(scheduleCandidates);
+      const result = await feed.createScheduleTasks(candidates);
       const parts = [`已加入日程 ${result.created} 条`];
       if (result.deduplicated > 0) parts.push(`${result.deduplicated} 条已存在`);
       toast.success(parts.join("，"), { description: "可以在「日程」中查看和编辑。" });
@@ -260,17 +245,24 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
   };
 
   const sources = snapshot?.sources ?? [];
+  const sourcesById = new Map(sources.map((source) => [source.id, source]));
   const enabledSources = sources.filter((source) => source.enabled);
   const enabledSourceIds = new Set(enabledSources.map((source) => source.id));
   // Paused subscriptions retain their local history for lossless restore, but
   // hidden rows must not affect visible unread counts or bulk read actions.
   const items = (snapshot?.items ?? []).filter((item) => enabledSourceIds.has(item.sourceId));
   const notificationKeywords = snapshot?.notificationSettings?.keywords ?? [];
-  const unreadCount = items.filter((item) => item.state === "new").length;
+  const unreadBySource = new Map<string, number>();
+  let unreadCount = 0;
+  for (const item of items) {
+    if (item.state !== "new") continue;
+    unreadCount += 1;
+    unreadBySource.set(item.sourceId, (unreadBySource.get(item.sourceId) ?? 0) + 1);
+  }
   const loading = refreshing.has("*");
 
   const unreadOfSource = (sourceId: string): number =>
-    items.filter((item) => item.sourceId === sourceId && item.state === "new").length;
+    unreadBySource.get(sourceId) ?? 0;
   const unreadSources = enabledSources.filter((source) => unreadOfSource(source.id) > 0);
   const orderedSources = unreadSources.concat(enabledSources.filter((source) => unreadOfSource(source.id) === 0));
   const allTags = [...new Set(enabledSources.flatMap((source) => source.tags))];
@@ -281,7 +273,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
     (selectedTag === null || source.tags.includes(selectedTag));
   const navigationSourceIds = new Set(navigationItems.map(item => item.sourceId));
   const visibleSources = navigationIds
-    ? (snapshot?.catalog ?? sources).filter(source => navigationSourceIds.has(source.id)).map(source => sources.find(s=>s.id===source.id) ?? source)
+    ? (snapshot?.catalog ?? sources).filter(source => navigationSourceIds.has(source.id)).map(source => sourcesById.get(source.id) ?? source)
     : enabledSources.filter(matchesSource);
   const visibleSourceIds = new Set(visibleSources.map((source) => source.id));
   const sourceFilteredItems = onlyUnread
@@ -293,10 +285,17 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
   const hasDisplayFilter = selectedSourceId !== null || selectedCategory !== null || selectedTag !== null || onlyUnread;
   const hasFilter = hasDisplayFilter || navigationIds !== null;
   const hasFilters = enabledSources.length > 1 || allTags.length > 0;
+  const itemsBySource = new Map<string, FeedItemRecord[]>();
+  for (const item of visibleItems) {
+    const group = itemsBySource.get(item.sourceId);
+    if (group) group.push(item);
+    else itemsBySource.set(item.sourceId, [item]);
+  }
   // Display order (and keyboard navigation order): globally-sorted in "all" mode, source-by-source in "grouped".
   const orderedItems = viewMode === "all"
     ? visibleItems
-    : visibleSources.flatMap((source) => visibleItems.filter((item) => item.sourceId === source.id));
+    : visibleSources.flatMap((source) => itemsBySource.get(source.id) ?? []);
+  const itemIndices = new Map(orderedItems.map((item, index) => [item.id, index]));
 
   useEffect(() => {
     const target = props.navigationTarget;
@@ -395,7 +394,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
       onSave={async (input) => { updateSnapshot(await feed.savePreferences(input)); setPreferencesOpen(false); }} />;
   }
 
-  const failedSources = Object.entries(snapshot?.health ?? {}).filter(([id, health]) => enabledSources.some((source) => source.id === id) && !["ok", "empty"].includes(health.status));
+  const failedSources = Object.entries(snapshot?.health ?? {}).filter(([id, health]) => enabledSourceIds.has(id) && !["ok", "empty"].includes(health.status));
 
   return (
     <section className="mx-auto w-full max-w-5xl px-1 pb-10 sm:px-2">
@@ -638,7 +637,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
                 </div>
               ) : (
                 visibleSources.map((source) => {
-                  const sourceItems = orderedItems.filter((item) => item.sourceId === source.id);
+                  const sourceItems = itemsBySource.get(source.id) ?? [];
                   if (sourceItems.length === 0) return null;
                   const sourceUnread = unreadOfSource(source.id);
                   const collapsed = collapsedSources.has(source.id);
@@ -660,7 +659,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
                       {!collapsed ? (
                         <div className="divide-y divide-border/60">
                           {sourceItems.map((item) => (
-                            <article key={item.id} data-feed-index={orderedItems.indexOf(item)} data-feed-item-id={item.id} className={`py-4 ${item.state === "new" ? "bg-primary/[0.03]" : ""} ${highlightedItemId === item.id ? "ring-2 ring-primary/40 ring-offset-4" : ""}`}>
+                            <article key={item.id} data-feed-index={itemIndices.get(item.id)} data-feed-item-id={item.id} className={`py-4 ${item.state === "new" ? "bg-primary/[0.03]" : ""} ${highlightedItemId === item.id ? "ring-2 ring-primary/40 ring-offset-4" : ""}`}>
                               <div className="flex flex-col items-start gap-3 lg:flex-row lg:justify-between">
                                 <div className="min-w-0">
                                   <h3 className="text-base font-semibold leading-7 text-foreground">{item.title}</h3>
@@ -688,56 +687,8 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
         </div>
       )}
 
-      <Dialog open={scheduleOpen} onOpenChange={setScheduleOpen}>
-        <DialogContent aria-describedby={undefined}>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><CalendarClock className="size-4" aria-hidden="true" />AI 提取的日程</DialogTitle>
-            <DialogDescription>以下事件由 AI 从通知中提取，确认后加入「日程」。</DialogDescription>
-          </DialogHeader>
-          {scheduleCandidates.length === 0 ? (
-            <p className="py-6 text-center text-sm leading-6 text-muted-foreground">这条通知里没有识别到明确时间的事件，没有可加入的日程。</p>
-          ) : (
-            <div className="divide-y divide-border/60">
-              {scheduleCandidates.map((candidate, index) => (
-                <div key={`${candidate.itemId}-${index}`} className="flex items-start justify-between gap-3 py-3"><div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-medium leading-6">{candidate.title}</p>
-                    <Badge variant="secondary">{candidate.type === "deadline" ? "截止" : "活动"}</Badge>
-                  </div>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    {formatCandidateTime(candidate.startAt)}{candidate.endAt ? ` → ${formatCandidateTime(candidate.endAt)}` : ""}
-                    {candidate.location ? ` · ${candidate.location}` : ""}
-                  </p>
-                  {candidate.note ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{candidate.note}</p> : null}
-                  {(() => {
-                    const meetingNumber = extractMeetingNumber(`${candidate.location ?? ""} ${candidate.note ?? ""} ${candidate.evidence ?? ""}`);
-                    return meetingNumber ? (
-                      <div className="mt-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-6 px-2 text-xs"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(meetingNumber);
-                            toast.success(`已复制会议号：${meetingNumber}`);
-                          }}
-                        >
-                          复制会议号 ({meetingNumber})
-                        </Button>
-                      </div>
-                    ) : null;
-                  })()}
-                  {candidate.evidence && <blockquote className="mt-2 border-l-2 border-primary pl-3 text-xs leading-6 text-muted-foreground">原文依据：{candidate.evidence}</blockquote>}
-                </div><Button size="icon" variant="ghost" aria-label={`移除 ${candidate.title}`} onClick={() => setScheduleCandidates((current) => current.filter((_entry, candidateIndex) => candidateIndex !== index))}><X className="size-4" aria-hidden="true" /></Button></div>
-              ))}
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setScheduleOpen(false)}>取消</Button>
-            <Button onClick={() => void importCandidates()} disabled={importing || scheduleCandidates.length === 0}><CalendarClock className="size-4" aria-hidden="true" />{importing ? "正在加入" : "加入日程"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {scheduleOpen && <CampusFeedScheduleDialog candidates={scheduleCandidates} importing={importing}
+        onClose={() => setScheduleOpen(false)} onImport={importCandidates} />}
     </section>
   );
 };

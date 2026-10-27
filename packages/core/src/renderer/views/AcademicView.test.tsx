@@ -382,17 +382,17 @@ describe("AcademicView", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "搜索课程" }), {
       target: { value: "COURSE101" }
     });
-    expect(screen.getByText("REAL-1")).toBeDefined();
+    expect(screen.getByText("COURSE101")).toBeDefined();
 
     fireEvent.change(screen.getByRole("textbox", { name: "搜索课程" }), {
       target: { value: "" }
     });
     fireEvent.click(screen.getByRole("button", { name: /第二门课程/ }));
-    expect(screen.getByText("REAL-2")).toBeDefined();
+    expect(screen.getByText("COURSE202")).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "搜索课程" }), {
       target: { value: "COURSE101" }
     });
-    expect(screen.getByText("REAL-1")).toBeDefined();
+    expect(screen.getByText("COURSE101")).toBeDefined();
     expect(screen.queryByText("REAL-2")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "素拓" }));
@@ -409,5 +409,57 @@ describe("AcademicView", () => {
       })
     );
     await waitFor(() => expect(reads.length).toBeGreaterThan(beforeRefresh));
+  });
+
+  it("defaults the course catalog to the current term and keeps prior terms available", async () => {
+    const historicalCourse = {
+      ...courses.courses[0], sourceId: "history", courseName: "历史课程",
+      academicYearStart: 2025, season: "2|春" as const,
+      semesterLabel: "2025-2026 春夏学期"
+    };
+    const capabilities = createCapabilities([]);
+    const originalRead = capabilities.read;
+    capabilities.read = async <T,>(capability: PluginCapability) => capability === "academic.course-catalog@1"
+      ? [record(capability, { courses: [...courses.courses, historicalCourse] })] as unknown as CapabilityRecord<T>[]
+      : originalRead<T>(capability);
+    render(createElement(AcademicView, {
+      capabilities, loading: false, onRefresh: async () => undefined,
+      snapshot: { generatedAt: "2026-09-15T00:00:00.000Z", term: { label: "2026-2027 秋冬学期", phase: "active", currentWeek: 1, progressPercent: 10 } } as never
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "课程" }));
+    expect(await screen.findAllByText("目标学期课程")).toHaveLength(2);
+    expect(screen.queryByText("历史课程")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "课程学期" }), { target: { value: "2025:2" } });
+    expect(screen.getAllByText("历史课程")).toHaveLength(2);
+    expect(screen.queryByText("目标学期课程")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "课程学期" }), { target: { value: "all" } });
+    expect(screen.getByText("历史课程")).toBeDefined();
+    expect(screen.getAllByText("目标学期课程")).toHaveLength(2);
+  });
+
+  it("honors an explicit semester when navigation targets same-named courses", async () => {
+    const historicalCourse = {
+      ...courses.courses[0], sourceId: "history", realId: "HIST-1", courseCode: "HISTORY-CODE", courseName: "同名课程",
+      academicYearStart: 2025, season: "2|春" as const,
+      semesterLabel: "2025-2026 春夏学期"
+    };
+    const currentCourse = {
+      ...courses.courses[0], sourceId: "current", realId: "CUR-1", courseCode: "CURRENT-CODE", courseName: "同名课程"
+    };
+    const capabilities = createCapabilities([]);
+    const originalRead = capabilities.read;
+    capabilities.read = async <T,>(capability: PluginCapability) => capability === "academic.course-catalog@1"
+      ? [record(capability, { courses: [historicalCourse, currentCourse] })] as unknown as CapabilityRecord<T>[]
+      : originalRead<T>(capability);
+    render(createElement(AcademicView, {
+      capabilities, loading: false, onRefresh: async () => undefined,
+      snapshot: { generatedAt: "2026-09-15T00:00:00.000Z", term: { label: "2026-2027 秋冬学期", phase: "active", currentWeek: 1, progressPercent: 10 } } as never,
+      navigationTarget: { requestId: "search-current-course", viewId: "academic", entityId: "同名课程", semester: "2026:1" }
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "课程" }));
+    expect(await screen.findByText("CURRENT-CODE")).toBeDefined();
+    expect(screen.queryByText("HISTORY-CODE")).toBeNull();
+    expect(screen.queryByText("课程标识")).toBeNull();
+    expect((screen.getByRole("combobox", { name: "课程学期" }) as HTMLSelectElement).value).toBe("2026:1");
   });
 });

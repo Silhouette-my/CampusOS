@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "CampusOS page capture (development template)",
+  "version": "0.1.0",
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "optional_host_permissions": [],
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "content_scripts": [],
+  "action": { "default_title": "CampusOS page capture", "default_popup": "popup.html" }
+}

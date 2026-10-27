@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAccountProfileStore } from "./accountProfileStore";
 
-const state = vi.hoisted(() => ({ directory: "", failAuth: false }));
+const state = vi.hoisted(() => ({ directory: "", failAuth: false, storageBackend: "keychain" }));
 vi.mock("electron", () => ({ app: { getPath: () => state.directory }, safeStorage: {
   isEncryptionAvailable: () => true,
+  getSelectedStorageBackend: () => state.storageBackend,
   encryptString: (value: string) => Buffer.from(`encrypted:${value}`),
   decryptString: (value: Buffer) => value.toString().replace(/^encrypted:/, "")
 } }));
@@ -52,4 +53,21 @@ it("does not switch the workspace or write a credential when authentication fail
   await expect(connectAcademicCredentialRecord({ username: "fixture-b", password: "rejected", program: "undergraduate" })).rejects.toThrow("rejected");
   expect(changed).not.toHaveBeenCalled();
   expect(await readFile(join(state.directory, "account-profiles.json"), "utf8")).toBe(before);
+});
+
+it("refuses Linux basic_text storage before authenticating or saving a password", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { value: "linux" });
+  state.storageBackend = "basic_text";
+  // If authentication runs despite the insecure backend it would fail with the
+  // synthetic error instead of the required secure-storage rejection.
+  state.failAuth = true;
+  try {
+    await expect(connectAcademicCredentialRecord({ username: "fixture-linux", password: "test-password", program: "undergraduate" }))
+      .rejects.toMatchObject({ code: "secure-storage-unavailable" });
+    expect((await readAcademicCredentialRecord()).configured).toBe(false);
+  } finally {
+    state.storageBackend = "keychain";
+    Object.defineProperty(process, "platform", platform);
+  }
 });

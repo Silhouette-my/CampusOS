@@ -262,6 +262,12 @@ export const App = (): JSX.Element => {
         snapshot={workspace.snapshot}
         academicCalendar={window.campusos?.academicCalendar}
         schedule={window.campusos?.schedule}
+        hub={window.campusos?.hub}
+        inbox={window.campusos?.inbox}
+        hubTools={window.campusos?.hubTools}
+        siteCapture={window.campusos?.siteCapture}
+        hubAx={window.campusos?.hubAx}
+        assistant={window.campusos?.assistant}
       />
     );
   } else if (activeView === "extensions") {
@@ -346,6 +352,7 @@ export const App = (): JSX.Element => {
         items={activityItems}
         onSelect={setActiveView}
         onSearch={() => setSearchOpen(true)}
+        searchHotkey={searchHotkey}
       />
       <NotificationCenter />
       <UpdatePrompt />

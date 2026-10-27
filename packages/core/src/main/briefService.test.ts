@@ -86,14 +86,17 @@ const createHarness = ({
     ai: configured ? (storedAi as unknown as BriefProfile["ai"]) : null,
     savedAt: null
   };
+  const cachedItems = new Map<string, BriefCachedItem>();
   const store: BriefStore = {
     loadProfile: vi.fn(async () => profileOverride ?? defaultProfile),
     saveProfile: vi.fn(async (profile: BriefProfile) => ({ ...profile, savedAt: "2026-08-22T00:00:00.000Z" })),
     loadSnapshot: vi.fn(async () => null),
-    saveSnapshot: vi.fn(async () => undefined),
+    saveSnapshot: vi.fn(async (_snapshot, consumedItems = []) => {
+      for (const item of consumedItems) cachedItems.set(item.fingerprint, item);
+    }),
     upsertItem: vi.fn(async () => true),
     findItem: vi.fn(async (fingerprint: string) =>
-      fetchItems.find((item) => item.fingerprint === fingerprint) ?? null
+      cachedItems.get(fingerprint) ?? null
     )
   };
   const fetcher: BriefFetcher = vi.fn(async () => ({
@@ -131,6 +134,15 @@ const createHarness = ({
 };
 
 describe("briefService", () => {
+  it("consumes each fingerprint once and retains the first item in a fetch batch", async () => {
+    const { service, store } = createHarness({
+      fetchItems: [items[0], { ...items[0], title: "Later duplicate" }, items[1]]
+    });
+    expect((await service.refresh()).status).toBe("ready");
+    expect(store.saveSnapshot).toHaveBeenCalledWith(expect.anything(), items);
+    expect(store.findItem).toHaveBeenCalledTimes(2);
+  });
+
   it("returns the idle initial state", async () => {
     const { service } = createHarness();
     expect(await service.getState()).toMatchObject({ status: "idle" });
@@ -218,10 +230,11 @@ describe("briefService", () => {
     expect(state.error).toContain("启用至少一个信息源");
   });
 
-  it("persists every fetched item into the item cache", async () => {
+  it("commits every fetched item with the successfully generated snapshot", async () => {
     const { service, store } = createHarness();
     await service.refresh();
-    expect(store.upsertItem).toHaveBeenCalledTimes(2);
+    expect(store.saveSnapshot).toHaveBeenCalledWith(expect.any(Object), items);
+    expect(store.upsertItem).not.toHaveBeenCalled();
   });
 
   it("only sends newly cached items to the AI adapter", async () => {
@@ -240,9 +253,9 @@ describe("briefService", () => {
         note: null
       }
     });
-    (harness.store.upsertItem as ReturnType<typeof vi.fn>)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    (harness.store.findItem as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(items[0])
+      .mockResolvedValueOnce(null);
     const state = await harness.service.refresh();
     expect(state.status).toBe("ready");
     const input = (harness.adapter.generateStructured as ReturnType<typeof vi.fn>)
@@ -314,9 +327,10 @@ describe("briefService", () => {
   });
 
   it("keeps the previous snapshot when a later refresh fails", async () => {
-    const { service, adapter } = createHarness();
+    const { service, adapter, store } = createHarness();
     const ready = await service.refresh();
     expect(ready.status).toBe("ready");
+    (store.findItem as ReturnType<typeof vi.fn>).mockResolvedValue(null);
     (adapter.generateStructured as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       Object.assign(new Error("mock"), { code: "quota-error" })
     );
@@ -337,8 +351,21 @@ describe("briefService", () => {
 
   it("openExternal resolves only cached https fingerprints", async () => {
     const { service } = createHarness();
+    await service.refresh();
     await expect(service.openExternal("fp-a")).resolves.toBe("https://arxiv.org/a");
     await expect(service.openExternal("unknown")).rejects.toMatchObject({ code: "not-found" });
+  });
+
+  it("retries the same fetched items after a failed model request", async () => {
+    const { service, adapter, store } = createHarness();
+    (adapter.generateStructured as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("temporary model failure"));
+    expect((await service.refresh()).status).toBe("error");
+    expect(await store.findItem("fp-a")).toBeNull();
+    expect((await service.refresh()).status).toBe("ready");
+    expect(adapter.generateStructured).toHaveBeenCalledTimes(2);
+    expect(await store.findItem("fp-a")).toEqual(items[0]);
+    await service.refresh();
+    expect(adapter.generateStructured).toHaveBeenCalledTimes(2);
   });
 
   it("saveSettings validates and normalizes the profile", async () => {

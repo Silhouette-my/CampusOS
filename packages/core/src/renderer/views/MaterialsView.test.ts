@@ -125,6 +125,69 @@ describe("MaterialsView", () => {
     expect(screen.queryByText(/含小学期/)).toBeNull();
   });
 
+  it("defaults to the current semester instead of newer or historical material and allows browsing them", () => {
+    render(createElement(MaterialsView, {
+      capabilities: { read: vi.fn(async () => []) } as PluginCapabilityClient,
+      loading: false,
+      onRefresh: vi.fn(async () => undefined),
+      snapshot: {
+        ...snapshot,
+        materialCourses: [],
+        materials: [
+          ...snapshot.materials,
+          { ...snapshot.materials[0], id: "historical", courseName: "历史课程", semester: "2024-2025秋冬" },
+          { ...snapshot.materials[0], id: "future", courseName: "未来课程", semester: "2026-2027秋冬" }
+        ]
+      }
+    }));
+
+    expect((screen.getByRole("combobox", { name: "资料学期" }) as HTMLSelectElement).value).toBe("2025:2");
+    expect(screen.getByRole("button", { name: /课程 A/ })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /历史课程/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /未来课程/ })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "资料学期" }), { target: { value: "2024:1" } });
+    expect(screen.getByRole("button", { name: /历史课程/ })).toBeDefined();
+  });
+
+  it("shows an explicit empty current-semester choice rather than silently switching to old files", () => {
+    render(createElement(MaterialsView, {
+      capabilities: { read: vi.fn(async () => []) } as PluginCapabilityClient,
+      loading: false,
+      onRefresh: vi.fn(async () => undefined),
+      snapshot: {
+        ...snapshot,
+        term: { ...snapshot.term, label: "2026-2027 秋冬学期" }
+      }
+    }));
+
+    expect((screen.getByRole("combobox", { name: "资料学期" }) as HTMLSelectElement).value).toBe("2026:1");
+    expect(screen.getByRole("option", { name: "2026-2027 秋冬学期 · 暂无资料" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /课程 A/ })).toBeNull();
+    expect(screen.getByRole("heading", { name: "本学期暂无资料" })).toBeDefined();
+    expect(screen.getByText("可切换学期查看其他课程资料。")).toBeDefined();
+    expect(screen.getAllByText("可切换学期查看其他课程资料。")).toHaveLength(1);
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索资料课程" }), { target: { value: "不存在的课程" } });
+    expect(screen.getByRole("heading", { name: "没有匹配的课程" })).toBeDefined();
+    expect(screen.getByText("试试更短的关键词。")).toBeDefined();
+  });
+
+  it("does not treat 'including short term' as an independent short-semester label", () => {
+    render(createElement(MaterialsView, {
+      capabilities: { read: vi.fn(async () => []) } as PluginCapabilityClient,
+      loading: false,
+      onRefresh: vi.fn(async () => undefined),
+      snapshot: {
+        ...snapshot,
+        term: { ...snapshot.term, label: "2025-2026 春夏学期（含短学期）" }
+      }
+    }));
+
+    expect((screen.getByRole("combobox", { name: "资料学期" }) as HTMLSelectElement).value).toBe("2025:2");
+    expect(screen.getByRole("button", { name: /课程 A/ })).toBeDefined();
+    expect(screen.getByRole("button", { name: /课程 B/ })).toBeDefined();
+    expect(screen.queryByRole("option", { name: /短学期 · 暂无资料/ })).toBeNull();
+  });
+
   it("browses the target semester by course and enqueues selected files", async () => {
     const enqueue = vi.fn(async () => undefined);
     const onRefresh = vi.fn(async () => undefined);
@@ -379,5 +442,28 @@ describe("MaterialsView", () => {
       expect(onRefresh).toHaveBeenCalledOnce();
     });
     expect(await screen.findByText(/已重新加入下载队列/)).toBeDefined();
+  });
+
+  it("keeps the first matching download when indexing duplicate queue records", async () => {
+    const material = snapshot.materials[0]!;
+    const first = {
+      id: "first-match", title: material.title, courseName: material.courseName,
+      semester: material.semester, sourceUrl: material.downloadUrl, sourceId: material.sourceId,
+      progress: 100, status: "ready" as const, targetPath: "downloads/first.pdf"
+    };
+    const verify = vi.fn(async () => ({ status: "verified" as const, actualBytes: 1024, expectedBytes: 1024 }));
+    render(createElement(MaterialsView, {
+      capabilities: { read: vi.fn(async () => []) } as PluginCapabilityClient,
+      downloads: {
+        enqueue: vi.fn(async () => undefined), pause: vi.fn(async () => undefined),
+        resume: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined),
+        open: vi.fn(async () => undefined), reveal: vi.fn(async () => undefined),
+        verify, clearAll: vi.fn(async () => 0)
+      },
+      loading: false, onRefresh: vi.fn(async () => undefined),
+      snapshot: { ...snapshot, materials: [material], downloads: [first, { ...first, id: "later-match", status: "paused" }] }
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "校验文件" }));
+    await waitFor(() => expect(verify).toHaveBeenCalledWith("first-match"));
   });
 });

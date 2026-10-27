@@ -11,8 +11,8 @@
  * 站点自身前端（classroom.zju.edu.cn `static/js/app.*.js`）用的是同一批端点与同一个
  * `getToken()` 取法，说明这套契约仍在服役。
  *
- * CampusOS 的机械适配：HTTP/CAS 由核心统一认证客户端注入；这里只负责登录桥跳转、
- * 会话缓存与响应解析，解析函数是纯函数以便离线测试。
+ * HTTP/CAS 由核心统一认证客户端注入；本模块负责登录桥跳转、账号会话缓存及失效、
+ * 响应解析，解析函数是纯函数以便离线测试。
  */
 import { ZHIYUN_API_TIMEOUT_MS, ZHIYUN_MY_COURSES_DAY_URL, ZHIYUN_MY_COURSES_MONTH_URL, ZHIYUN_SERVICE_HOME_URL, ZHIYUN_SSO_BRIDGE_URL, ZHIYUN_SUB_INFO_URL } from "./zjuAuthConfig";
 import { ZjuUnifiedAuthError } from "./zjuAuthContracts";
@@ -20,6 +20,7 @@ import type { ZjuAuthCredentials, ZjuZhiyunServiceRequest, ZjuZhiyunServiceRespo
 import { CookieJar, cookieValueFromHeader, getHeader, getHeaderValues } from "./zjuAuthCookies";
 import { isRedirect, resolveZhiyunRedirect, serviceBodyIndicatesExpiredSession, validateStatus } from "./zjuAuthParsing";
 import type { ZjuAuthRequestHost } from "./zjuAuthHost";
+import { ZjuSessionEpoch } from "./zjuAuthSession";
 import type { ZhiyunCourseEntry } from "@campusos/shared";
 
 export interface ZjuZhiyunSession {
@@ -153,12 +154,14 @@ export class ZjuZhiyunApi {
   readonly #host: ZjuAuthRequestHost;
   readonly #sessions = new Map<string, ZjuZhiyunSession>();
   readonly #pendingSessions = new Map<string, Promise<ZjuZhiyunSession>>();
+  readonly #epoch = new ZjuSessionEpoch();
 
   constructor(host: ZjuAuthRequestHost) {
     this.#host = host;
   }
 
   clear(): void {
+    this.#epoch.invalidate();
     this.#sessions.clear();
     this.#pendingSessions.clear();
   }
@@ -176,11 +179,16 @@ export class ZjuZhiyunApi {
     credentials: ZjuAuthCredentials,
     request: ZjuZhiyunServiceRequest
   ): Promise<ZjuZhiyunServiceResponse> {
+    const epoch = this.#epoch.capture();
     const username = credentials.username.trim();
     let session = await this.#getSession(credentials);
+    this.#epoch.assertCurrent(epoch);
     try {
-      return await this.#requestCourses(session, request);
+      const response = await this.#requestCourses(session, request);
+      this.#epoch.assertCurrent(epoch);
+      return response;
     } catch (error) {
+      this.#epoch.assertCurrent(epoch);
       // 业务会话失效时清掉缓存重新走一次登录桥；其它错误原样抛出。
       if (
         error instanceof ZjuUnifiedAuthError &&
@@ -188,7 +196,10 @@ export class ZjuZhiyunApi {
       ) {
         this.#sessions.delete(username);
         session = await this.#getSession(credentials);
-        return await this.#requestCourses(session, request);
+        this.#epoch.assertCurrent(epoch);
+        const response = await this.#requestCourses(session, request);
+        this.#epoch.assertCurrent(epoch);
+        return response;
       }
       throw error;
     }
@@ -226,16 +237,19 @@ export class ZjuZhiyunApi {
   }
 
   async #connect(casCookies: CookieJar): Promise<ZjuZhiyunSession> {
+    const epoch = this.#epoch.capture();
     const cookies = casCookies.createSsoScopedSessionJar();
     let current = new URL(ZHIYUN_SSO_BRIDGE_URL);
 
     for (let hop = 0; hop < 15; hop += 1) {
+      this.#epoch.assertCurrent(epoch);
       const response = await this.#host.request("GET", current.href, {
         cookie: cookies.header(current.href),
         minimalHeaders: true,
         headers: {},
         timeoutMs: ZHIYUN_API_TIMEOUT_MS
       });
+      this.#epoch.assertCurrent(epoch);
       cookies.store(current.href, getHeaderValues(response.headers, "set-cookie"));
 
       if (isRedirect(response.status)) {
@@ -288,11 +302,14 @@ export class ZjuZhiyunApi {
   }
 
   async #connectWithRetry(casCookies: CookieJar): Promise<ZjuZhiyunSession> {
+    const epoch = this.#epoch.capture();
     // 与学在浙大族一致：瞬时的超时/网络错误重试一次，其它错误直接抛出。
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      this.#epoch.assertCurrent(epoch);
       try {
         return await this.#connect(casCookies);
       } catch (error) {
+        this.#epoch.assertCurrent(epoch);
         const transient =
           error instanceof ZjuUnifiedAuthError &&
           (error.code === "timeout" || error.code === "network-error");
@@ -315,9 +332,12 @@ export class ZjuZhiyunApi {
     const pending = this.#pendingSessions.get(username);
     if (pending) return pending;
 
+    const epoch = this.#epoch.capture();
     const operation = this.#host.authenticateCas(credentials).then(
       async ({ username: authenticatedUsername, cookies }) => {
+        this.#epoch.assertCurrent(epoch);
         const session = await this.#connectWithRetry(cookies);
+        this.#epoch.assertCurrent(epoch);
         this.#sessions.set(authenticatedUsername, session);
         return session;
       }

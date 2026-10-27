@@ -31,7 +31,7 @@ import "./styles.css";
  * position they had at the end of styles.css. */
 import "./styles/desk-calendar.css";
 
-// ===== 日期工具（照搬自 ScheduleView，本地独立窗口用）=====
+// 独立桌历的视图与编辑合同；日期运算集中在 lib/deskCalendarDates。
 type CalKind = "course" | "exam" | "deadline" | "task";
 type RepeatType = "norepeat" | "days" | "weeks" | "weekdays" | "month" | "year";
 type RepeatEndMode = "never" | "date" | "count";
@@ -284,7 +284,6 @@ export default function DeskCalendar(): JSX.Element {
   const [showSettings, setShowSettings] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [cursor, setCursor] = useState<{ y: number; m: number; d: number } | null>(null);
-  const [, setSelected] = useState<string | null>(null);
   const [infoEvent, setInfoEvent] = useState<ScheduleEvent | null>(null);
   // 「打开智云课堂」的如实回执：未命中班级或唤起失败时告诉用户实际发生了什么。
   const [zhiyunNotice, setZhiyunNotice] = useState<string | null>(null);
@@ -297,6 +296,7 @@ export default function DeskCalendar(): JSX.Element {
   useEffect(() => { setZhiyunNotice(null); }, [infoEvent]);
   const [glass, setGlass] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const dataRequest = useRef(0);
   const [doubleClickTime, setDoubleClickTime] = useState(desktopLayer ? 500 : 250);
   useEffect(() => window.deskCalendar?.onDoubleClickTime?.(setDoubleClickTime), []);
   const openPanel = (input: Parameters<NonNullable<NonNullable<Window["deskCalendar"]>["openPanel"]>>[0]): void => {
@@ -353,22 +353,28 @@ export default function DeskCalendar(): JSX.Element {
     setVar("--dk-bg", next.bgColor);
   }, [isPanel]);
   const patchSetting = (patch: Partial<DeskCalendarSettings>): void => {
-    void window.deskCalendar?.saveSettings(patch).then(applySettings);
+    void window.deskCalendar?.saveSettings(patch).then(applySettings)
+      .catch(() => setPanelError("日历设置未能保存，请重试。"));
   };
 
   const loadData = useCallback(async (range: Range): Promise<void> => {
     const bridge = window.deskCalendar;
     if (!bridge) return;
-    const d = await bridge.getCalendarData({
-      startAt: dayKey(range.start),
-      endAt: dayKey(range.end)
-    });
-    setData(d);
-    document.documentElement.setAttribute("data-theme", d.theme ?? "light");
-    if (d.today) {
-      const t = d.today;
-      setCursor((current) => current ?? { y: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)), d: Number(t.slice(8, 10)) });
-      setSelected((current) => current ?? d.today);
+    const request = ++dataRequest.current;
+    try {
+      const d = await bridge.getCalendarData({
+        startAt: dayKey(range.start),
+        endAt: dayKey(range.end)
+      });
+      if (request !== dataRequest.current) return;
+      setData(d);
+      document.documentElement.setAttribute("data-theme", d.theme ?? "light");
+      if (d.today) {
+        const t = d.today;
+        setCursor((current) => current ?? { y: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)), d: Number(t.slice(8, 10)) });
+      }
+    } catch (error) {
+      if (request === dataRequest.current) setPanelError(error instanceof Error ? error.message : "日历数据读取失败。");
     }
   }, []);
   useEffect(() => {
@@ -417,7 +423,7 @@ export default function DeskCalendar(): JSX.Element {
   useEffect(() => {
     void loadData(eventRange);
     const unsub = window.deskCalendar?.subscribe(() => { void loadData(eventRange); });
-    return () => { unsub?.(); };
+    return () => { dataRequest.current += 1; unsub?.(); };
   }, [eventRange, loadData]);
   const eventsByDay = useMemo(() => groupEventsByDay(events, eventRange), [events, eventRange]);
   const leadMinutes = data.courseReminderLeadMinutes ?? 20;
@@ -447,22 +453,21 @@ export default function DeskCalendar(): JSX.Element {
     return m;
   }, [monthDays]);
 
+  const selectDate = (date: Date): void => {
+    const parts = getShanghaiDateParts(date);
+    setCursor({ y: Number(parts.year), m: Number(parts.month), d: Number(parts.day) });
+  };
   const shiftMonth = (delta: number): void => {
     if (!cursor) return;
-    const d = new Date(cursor.y, cursor.m - 1 + delta, 1);
-    setCursor({ y: d.getFullYear(), m: d.getMonth() + 1, d: 1 });
+    selectDate(fromShanghaiParts(cursor.y, cursor.m + delta, 1));
   };
   const shiftDay = (delta: number): void => {
     const base = cursor ? fromShanghaiParts(cursor.y, cursor.m, cursor.d) : new Date();
-    const next = addDays(base, delta);
-    setCursor({ y: next.getFullYear(), m: next.getMonth() + 1, d: next.getDate() });
-    setSelected(toDateInput(next));
+    selectDate(addDays(base, delta));
   };
   const shiftWeek = (delta: number): void => {
     const base = cursor ? fromShanghaiParts(cursor.y, cursor.m, cursor.d) : new Date();
-    const next = addDays(base, delta * 7);
-    setCursor({ y: next.getFullYear(), m: next.getMonth() + 1, d: next.getDate() });
-    setSelected(toDateInput(next));
+    selectDate(addDays(base, delta * 7));
   };
   const shiftView = (delta: number): void => {
     if (viewMode === "month") shiftMonth(delta);
@@ -473,13 +478,11 @@ export default function DeskCalendar(): JSX.Element {
     if (!data.today) return;
     const t = data.today;
     setCursor({ y: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)), d: Number(t.slice(8, 10)) });
-    setSelected(data.today);
   };
 
   // 双击空白格子 → 新增（日期默认那天）
-  const onDoubleDay = (day: { y: number; m: number; d: number }): void => {
-    const dkey = dayKey(fromShanghaiParts(day.y, day.m, day.d));
-    editForm(emptyForm(dkey));
+  const onDoubleDay = (day: Date): void => {
+    editForm(emptyForm(dayKey(day)));
   };
   // 双击事件条 → 编辑
   const onDoubleEvent = (event: ScheduleEvent): void => {
@@ -583,12 +586,18 @@ export default function DeskCalendar(): JSX.Element {
 
   // 标记完成 / 恢复未完成：任务类事件通过后端 mutate（status=completed | restore）。
   const completeTask = async (event: ScheduleEvent): Promise<void> => {
-    if (!event.taskId) return;
     const completed = event.status !== "completed";
-    const res = await window.deskCalendar?.completeTask(event.taskId, completed, event.occurrenceKey);
-    if (res?.ok) {
+    setPanelError(null);
+    try {
+      const bridge = window.deskCalendar;
+      const result = event.taskId
+        ? await bridge?.completeTask(event.taskId, completed, event.occurrenceKey)
+        : await bridge?.saveEvent({ id: event.id, origin: "upstream", completed });
+      if (!result?.ok) throw new Error(result?.error ?? "日程状态未能保存，请重试。");
       closeInfo();
       void loadData(eventRange);
+    } catch (error) {
+      setPanelError(error instanceof Error ? error.message : "日程状态未能保存，请重试。");
     }
   };
 
@@ -645,7 +654,7 @@ export default function DeskCalendar(): JSX.Element {
                       const items = eventsByDay.get(k) ?? [];
                       const holiday = holidayMap.get(k);
                       return (
-                        <div key={k} className={`dk-month-cell${outside ? " is-outside" : ""}${today ? " is-today" : ""}`} onDoubleClick={() => onDoubleDay({ y: day.getFullYear(), m: day.getMonth() + 1, d: day.getDate() })}>
+                        <div key={k} className={`dk-month-cell${outside ? " is-outside" : ""}${today ? " is-today" : ""}`} onDoubleClick={() => onDoubleDay(day)}>
                           <div className="dk-month-cell-head">
                             <time>{getShanghaiDayNumber(day)}</time>
                             {today ? <span className="dk-today-badge">今天</span> : null}
@@ -779,16 +788,7 @@ export default function DeskCalendar(): JSX.Element {
                 <button
                   type="button"
                   className="dk-info-primary"
-                  onClick={() => {
-                    const nextCompleted = infoEvent.status !== "completed";
-                    void window.deskCalendar?.saveEvent({
-                      id: infoEvent.id,
-                      origin: "upstream",
-                      completed: nextCompleted
-                    }).then(() => {
-                      setInfoEvent((cur) => cur ? { ...cur, status: nextCompleted ? "completed" : undefined } : null);
-                    });
-                  }}
+                  onClick={() => void completeTask(infoEvent)}
                 >
                   {infoEvent.status === "completed" ? "恢复未完成" : "标记完成"}
                 </button>

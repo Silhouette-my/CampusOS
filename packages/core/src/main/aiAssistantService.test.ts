@@ -301,6 +301,28 @@ describe("AiAssistantService academic query (Phase H)", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
+  it.each(["student-2", null])("does not send an academic context if the account changes during capability reads to %s", async nextStudentId => {
+    const fetchFn = vi.fn(async () => openAiResponse(academicEnvelope));
+    const reader = createAcademicReader();
+    const read = reader.readCapability.getMockImplementation()!;
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const reading = new Promise<void>(resolve => { started = resolve; });
+    reader.readCapability.mockImplementation(async capability => {
+      started();
+      await gate;
+      return read(capability);
+    });
+    const service = createAiAssistantService({ vault: createVault(storedSettings), fetchFn, academicData: asReader(reader) });
+    const pending = service.parseMessage({ text: "我下周哪天有早八？", courseNames: [], now: "2026-08-05T00:00:00.000Z" });
+    await reading;
+    reader.loadVerifiedStudentId.mockResolvedValue(nextStudentId);
+    release();
+    await expect(pending).rejects.toThrow("学业账号已变更");
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("degrades when no academic data has been synced", async () => {
     const fetchFn = vi.fn(async () => openAiResponse(academicEnvelope));
     const reader = createAcademicReader();

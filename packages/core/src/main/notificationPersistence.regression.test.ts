@@ -4,6 +4,8 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabaseService, type DatabaseService } from "./databaseService";
 import type { NotificationRecord } from "../shared/notificationBridge";
+import type { LocalTaskRecord } from "@campusos/shared";
+import { normalizeTaskSeries } from "./scheduleDomain";
 
 const persistenceState = vi.hoisted(() => ({
   current: null as DatabaseService | null,
@@ -238,7 +240,7 @@ describe("notification SQLite persistence regressions", () => {
   });
 
   it("has a real SQLite migration and keeps the public record fields available", async () => {
-    expect(persistenceState.current?.schemaVersion).toBe(15);
+    expect(persistenceState.current?.schemaVersion).toBe(17);
     const record = makeRecord("api-shape");
     persistenceState.current?.saveNotifications([record], true);
     expect(persistenceState.current?.loadNotifications()).toEqual([record]);
@@ -254,7 +256,7 @@ describe("notification SQLite persistence regressions", () => {
     legacyDatabase.close();
 
     persistenceState.current = createDatabaseService({ databasePath });
-    expect(persistenceState.current.schemaVersion).toBe(15);
+    expect(persistenceState.current.schemaVersion).toBe(17);
     const record = makeRecord("migrated");
     persistenceState.current.saveNotifications([record], true);
     expect(persistenceState.current.loadNotifications()).toEqual([record]);
@@ -272,9 +274,12 @@ describe("notification SQLite persistence regressions", () => {
 
   it("runs backup preview and restore through IPC with an atomic task-notification boundary", async () => {
     const savedAt = "2026-09-06T00:00:00.000Z";
-    const oldTask = { id: "old-task", title: "旧任务" };
-    const replacementTask = { id: "replacement-task", title: "替换任务" };
-    const mergeTask = { id: "merge-task", title: "合并任务" };
+    const taskFixture = (id: string, title: string): LocalTaskRecord => normalizeTaskSeries([{
+      id, title, startAt: savedAt, endAt: "2026-09-06T01:00:00.000Z"
+    } as LocalTaskRecord])[0];
+    const oldTask = taskFixture("old-task", "旧任务");
+    const replacementTask = taskFixture("replacement-task", "替换任务");
+    const mergeTask = taskFixture("merge-task", "合并任务");
     const oldNotification = makeRecord("old-notification", { state: "handled" });
     const replacementNotification = makeRecord("replacement-notification", {
       state: "read",

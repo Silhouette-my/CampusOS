@@ -11,12 +11,16 @@ import { Solar } from "lunar-typescript";
 
 export const SHANGHAI_TIME_ZONE = "Asia/Shanghai";
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+const datePartsFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: SHANGHAI_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+});
+const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHANGHAI_TIME_ZONE, weekday: "short"
+});
 
 export const getShanghaiDateParts = (value: Date): Record<string, string> => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SHANGHAI_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
-  }).formatToParts(value);
+  const parts = datePartsFormatter.formatToParts(value);
   return Object.fromEntries(parts.filter((p) => p.type !== "literal").map((p) => [p.type, p.value]));
 };
 
@@ -36,7 +40,7 @@ export const startOfDay = (value: Date): Date => {
 export const addDays = (value: Date, n: number): Date => new Date(value.getTime() + n * 86400000);
 
 export const getShanghaiWeekday = (value: Date): number => {
-  const w = new Intl.DateTimeFormat("en-US", { timeZone: SHANGHAI_TIME_ZONE, weekday: "short" }).format(value);
+  const w = weekdayFormatter.format(value);
   return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(w);
 };
 
@@ -109,7 +113,9 @@ export const groupEventsByDay = <T extends { startAt: string; endAt: string }>(
     const ee = Math.min(Date.parse(event.endAt), range.end.getTime());
     for (let c = startOfDay(new Date(es)); c.getTime() < ee; c = addDays(c, 1)) {
       const k = dayKey(c);
-      result.set(k, [...(result.get(k) ?? []), event]);
+      const items = result.get(k);
+      if (items) items.push(event);
+      else result.set(k, [event]);
     }
   }
   for (const items of result.values()) items.sort((l, r) => Date.parse(l.startAt) - Date.parse(r.startAt));

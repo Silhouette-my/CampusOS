@@ -10,6 +10,7 @@ import type {
   LearningMaterialsData
 } from "@campusos/shared";
 import type { CapabilityRepository } from "./capabilityRepository";
+import { createHubAssignmentFixture, HUB_FIXTURE_ACCOUNT_ID, useOfflineHubFixture } from "./e2eHubFixture";
 
 type DeriveTimetableEvents = typeof import("@campusos/plugin-academic-timetable-events/main")["deriveTimetableCalendarEvents"];
 
@@ -248,10 +249,7 @@ const materials: LearningMaterialsData = {
  * E2E-only source boundary. Production startup never calls this function.
  * Static term data and names stay isolated here as sanitized fixtures. Near-term
  * event times use the injected clock so this E2E gate is date-safe.
- *
- * 注意：这里的 `calendar.events@1`（课表与作业 feed）是**写死**的，课表投影链路
- * 不在 E2E 覆盖范围内。fixture 的校历配置保持「秋+冬成对」，以便将来做投影覆盖时
- * `buildHalfWindows` 能正常构建上下半学期窗口。
+ * Timetable events use the production projection; deadline events are synthetic.
  */
 export const publishE2eFixtureCapabilities = async (
   repository: CapabilityRepository,
@@ -326,4 +324,10 @@ export const publishE2eFixtureCapabilities = async (
     "learning.assignments@1",
     "learning.materials@1"
   ], { capability: "learning.materials@1", accountId: FIXTURE_ACCOUNT_ID, state: "live", updatedAt: FIXTURE_UPDATED_AT, data: materials });
+  if (useOfflineHubFixture()) {
+    await publish(repository, "org.campusos.zju-learning", ["learning.assignments@1"], {
+      capability: "learning.assignments@1", accountId: HUB_FIXTURE_ACCOUNT_ID,
+      state: "live", updatedAt: runtimeUpdatedAt, data: createHubAssignmentFixture(now)
+    });
+  }
 };

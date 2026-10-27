@@ -248,6 +248,11 @@ export interface LearningAssignmentRecord {
   /** 本次成功读取小测/课堂互动的时间；缓存保留旧值，不能冒充新发现。 */
   assessmentObservedAt?: string;
   submissionStatus?: "submitted" | "pending" | "unknown";
+  /** Actual source observation; a cache refresh preserves this timestamp. */
+  observedAt?: string;
+  submissionObservedAt?: string;
+  submissionRawStatus?: string;
+  sourceUrl?: string;
   /** 学在浙大网页上的作业描述（抓取时已转成纯文本），作为事件简介展示。 */
   description?: string | null;
   /** 该作业的附件文件名（含后缀名），追加在事件简介里。 */
@@ -261,6 +266,14 @@ export interface LearningAssignmentRecord {
 
 export interface LearningAssignmentsData {
   assignments: LearningAssignmentRecord[];
+  sync?: {
+    scope: string;
+    scopeDescription: string;
+    observedAt: string;
+    coverage: "complete" | "partial" | "unknown";
+    gapDetected: boolean;
+    removalSemantics: boolean;
+  };
 }
 
 export interface LearningCourseRecord {

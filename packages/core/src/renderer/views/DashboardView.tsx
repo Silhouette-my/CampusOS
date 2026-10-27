@@ -15,6 +15,18 @@ import {
 } from "../lib/formatters";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { HubPanel } from "../components/HubPanel";
+import type { HubBridge } from "../../shared/hubBridge";
+import { InboxPanel } from "../components/InboxPanel";
+import { HubToolsPanel } from "../components/HubToolsPanel";
+import { SiteCapturePanel } from "../components/SiteCapturePanel";
+import type { HubSiteBridge } from "../../shared/hubSiteBridge";
+import { AXCapturePanel } from "../components/AXCapturePanel";
+import type { HubAxBridge } from "../../shared/hubAxBridge";
+import type { HubInboxBridge } from "../../shared/hubInboxBridge";
+import type { HubToolsBridge } from "../../shared/hubToolsBridge";
+import type { AiAssistantBridge } from "../../shared/assistantBridge";
 import {
   exportElementAsPng,
   exportViewAsMarkdown
@@ -25,6 +37,12 @@ interface DashboardViewProps {
   snapshot: CampusWorkspaceSnapshot | null;
   academicCalendar?: import("@campusos/shared").AcademicCalendarBridge;
   schedule?: ScheduleBridge;
+  hub?: HubBridge;
+  inbox?: HubInboxBridge;
+  hubTools?: HubToolsBridge;
+  siteCapture?: HubSiteBridge;
+  hubAx?: HubAxBridge;
+  assistant?: AiAssistantBridge;
   currentDate?: Date;
 }
 
@@ -42,9 +60,17 @@ interface HolidayInfo {
 type CourseState = "complete" | "current" | "next" | "later";
 
 const pageDateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   month: "long",
   day: "numeric",
   weekday: "long"
+});
+
+const shanghaiDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
 });
 
 const priorityLabelMap: Record<CampusPriority, string> = {
@@ -96,22 +122,9 @@ const sortDeadlines = (deadlines: CampusDeadline[]): CampusDeadline[] =>
 
 const DAY_MS = 86_400_000;
 
-interface DeadlineGroup {
-  key: "week" | "month" | "farther";
-  label: string;
-  items: CampusDeadline[];
-}
-
-// 待办按时间分段：本周（含已逾期）/ 本月 / 更远。更远默认折叠，避免远期
-// 考试倒计时把面板刷屏（用户决策 2026-08-28）。
-const groupDeadlines = (deadlines: CampusDeadline[], nowMs: number): DeadlineGroup[] => {
-  const weekLater = nowMs + 7 * DAY_MS;
-  const monthLater = nowMs + 31 * DAY_MS;
-  return [
-    { key: "week", label: "本周", items: deadlines.filter((deadline) => Date.parse(deadline.dueAt) <= weekLater) },
-    { key: "month", label: "本月", items: deadlines.filter((deadline) => { const due = Date.parse(deadline.dueAt); return due > weekLater && due <= monthLater; }) },
-    { key: "farther", label: "更远", items: deadlines.filter((deadline) => Date.parse(deadline.dueAt) > monthLater) }
-  ];
+const PREVIEW_LIMIT = 6;
+const openSchedule = (): void => {
+  window.dispatchEvent(new CustomEvent("campusos:navigate", { detail: "schedule" }));
 };
 
 const DashboardSkeleton = (): JSX.Element => (
@@ -140,6 +153,12 @@ export const DashboardView = ({
   snapshot,
   academicCalendar,
   schedule,
+  hub,
+  inbox,
+  hubTools,
+  siteCapture,
+  hubAx,
+  assistant,
   currentDate: propCurrentDate
 }: DashboardViewProps): JSX.Element => {
   const [currentDate, setCurrentDate] = useState(() => propCurrentDate ?? new Date());
@@ -149,7 +168,9 @@ export const DashboardView = ({
   const pageRef = useRef<HTMLElement | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [showFartherDeadlines, setShowFartherDeadlines] = useState(false);
+  const [activeSection, setActiveSection] = useState("today");
+  const [visitedSections, setVisitedSections] = useState(["today"]);
+  const [showCompletedCourses, setShowCompletedCourses] = useState(false);
 
   useEffect(() => {
     if (propCurrentDate) {
@@ -204,35 +225,40 @@ export const DashboardView = ({
     );
   }
 
-  const shanghaiTz = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  });
-  const todayShanghaiKey = shanghaiTz.format(currentDate);
-  const snapshotShanghaiKey = shanghaiTz.format(new Date(snapshot.generatedAt));
+  const todayShanghaiKey = shanghaiDateFormatter.format(currentDate);
+  const snapshotShanghaiKey = shanghaiDateFormatter.format(new Date(snapshot.generatedAt));
   const isSnapshotStale = snapshotShanghaiKey !== todayShanghaiKey;
 
-  // 跨天动态投影判定：
-  // 1. 外部显式传入了 currentDate（例如测试跨天行为）时激活动态投影；
-  // 2. 生产运行时（process.env.NODE_ENV !== "test"），只要快照跨天（isSnapshotStale），即激活动态投影；
-  // 3. 在普通单元测试中（未传 currentDate 且 NODE_ENV === 'test'），尊重测试用例直接构造的 snapshot.todayCourses。
-  const shouldProjectDynamically =
-    Boolean(propCurrentDate) || (process.env.NODE_ENV !== "test" && isSnapshotStale);
+  // 跨天后重新投影课程，避免仍显示上次同步当天的安排。
+  const shouldProjectDynamically = Boolean(propCurrentDate) || isSnapshotStale;
 
   let rawCourses = snapshot.todayCourses ?? [];
   if (shouldProjectDynamically) {
     const dynamicCourses = (snapshot.courses ?? []).filter(
-      (course) => shanghaiTz.format(new Date(course.startAt)) === todayShanghaiKey
+      (course) => shanghaiDateFormatter.format(new Date(course.startAt)) === todayShanghaiKey
     );
     rawCourses = dynamicCourses;
   }
 
-  const courses = sortCourses(rawCourses);
+  const courses = sortCourses(rawCourses.filter((course) =>
+    shanghaiDateFormatter.format(new Date(course.startAt)) === todayShanghaiKey
+  ));
   const now = currentDate.getTime();
   const courseStates = getCourseStates(courses, now);
   const deadlines = sortDeadlines(snapshot.deadlines);
+  const isDeadlineCompleted = (deadline: CampusDeadline): boolean => Boolean(
+    personalizations[`calendar:${deadline.id}`]?.completed ||
+    personalizations[`deadline:${deadline.id}`]?.completed
+  );
+  const recentDeadlines = deadlines.filter((deadline) => {
+    const due = Date.parse(deadline.dueAt);
+    return !isDeadlineCompleted(deadline) && due >= now - 7 * DAY_MS && due <= now + 7 * DAY_MS;
+  });
+  const completedCourses = courses.filter((course) => courseStates.get(course.id) === "complete");
+  const visibleCourses = (showCompletedCourses ? courses : courses.filter((course) => courseStates.get(course.id) !== "complete")).slice(0, PREVIEW_LIMIT);
+  const upcomingDateKey = shanghaiDateFormatter.format(new Date(now + 7 * DAY_MS));
+  const upcomingHolidays = holidays.filter((day) => day.date >= todayShanghaiKey && day.date <= upcomingDateKey);
+  const upcomingMakeupDays = makeupDays.filter((day) => day.date >= todayShanghaiKey && day.date <= upcomingDateKey);
   // 投影层因缺少可信时间丢弃的条目数；为 0 时不提示。
   const omittedCalendarItems = snapshot.sourceStates.reduce(
     (total, state) => total + (state.omittedItemCount ?? 0),
@@ -246,9 +272,9 @@ export const DashboardView = ({
     .at(-1) ?? null;
 
   const isTodayInShanghai = (iso: string): boolean => {
-    return shanghaiTz.format(new Date(iso)) === todayShanghaiKey;
+    return shanghaiDateFormatter.format(new Date(iso)) === todayShanghaiKey;
   };
-  const todayDeadlines = deadlines.filter((deadline) => isTodayInShanghai(deadline.dueAt));
+  const todayDeadlines = deadlines.filter((deadline) => isTodayInShanghai(deadline.dueAt) && !isDeadlineCompleted(deadline));
 
   const exportMarkdown = async (): Promise<void> => {
     setExportBusy(true);
@@ -336,7 +362,7 @@ export const DashboardView = ({
                     : "开发数据"}
           </span>
         </div>
-        <div className="schedule-actions">
+        {activeSection === "today" ? <div className="schedule-actions">
           <Button
             variant="ghost"
             type="button"
@@ -353,24 +379,40 @@ export const DashboardView = ({
           >
             导出图片
           </Button>
-        </div>
+        </div> : null}
       </header>
       {exportError ? (
         <p className="error-copy" role="alert">{exportError}</p>
       ) : null}
 
+      <Tabs value={activeSection} onValueChange={(value) => {
+        setActiveSection(value);
+        setVisitedSections((sections) => sections.includes(value) ? sections : [...sections, value]);
+      }} className="dashboard-tabs">
+        <TabsList aria-label="总览分区" variant="line">
+          <TabsTrigger value="today">今天</TabsTrigger>
+          {snapshot.hub !== undefined ? <TabsTrigger value="assignments">作业核验</TabsTrigger> : null}
+          {inbox ? <TabsTrigger value="inbox">收件箱</TabsTrigger> : null}
+          {siteCapture || hubAx || hubTools ? <TabsTrigger value="tools">工具与连接</TabsTrigger> : null}
+        </TabsList>
+        <TabsContent value="today" forceMount hidden={activeSection !== "today"}>
+      <div className="dashboard-focus-strip">
+        <span>今日课程 <strong>{courses.length}</strong></span>
+        <span>今日截止 <strong>{todayDeadlines.length}</strong></span>
+        <Button variant="ghost" size="sm" onClick={openSchedule}>查看完整日程 →</Button>
+      </div>
       <div className="dashboard-layout">
         <section className="content-section schedule-section" aria-labelledby="today-heading">
           <header className="section-heading">
-            <h2 id="today-heading">今日事项预览</h2>
-            <span>{courses.length + todayDeadlines.length} 项</span>
+            <h2 id="today-heading">今日课程</h2>
+            <span>{courses.length - completedCourses.length} 节待上</span>
           </header>
 
-          {courses.length === 0 && todayDeadlines.length === 0 ? (
-            <div className="quiet-empty-state quiet-empty-compact">今日暂无课程安排</div>
+          {visibleCourses.length === 0 ? (
+            <div className="quiet-empty-state quiet-empty-compact">{courses.length ? "今天的课程已结束" : "今日暂无课程安排"}</div>
           ) : (
             <ol className="course-timeline">
-              {courses.map((course) => {
+              {visibleCourses.map((course) => {
                 const state = courseStates.get(course.id) ?? "later";
                 const stateLabel =
                   state === "current" ? "进行中" : state === "next" ? "下一节" : null;
@@ -396,30 +438,16 @@ export const DashboardView = ({
                   </li>
                 );
               })}
-              {todayDeadlines.map((deadline) => (
-                <li key={`today-deadline:${deadline.id}`} className={`course-item is-${deadline.priority === "urgent" ? "current" : "next"}`}>
-                  <div className="course-time">
-                    <strong>{formatDateTime(deadline.dueAt)}</strong>
-                    <span>{deadlineKindLabelMap[deadline.kind]}</span>
-                  </div>
-                  <div className="timeline-marker" aria-hidden="true">
-                    <span />
-                  </div>
-                  <div className="course-content">
-                    <strong>{deadline.title}</strong>
-                    <span>{deadline.courseName ?? deadlineKindLabelMap[deadline.kind]}</span>
-                    {deadline.note ? <small>{deadline.note}</small> : null}
-                  </div>
-                </li>
-              ))}
             </ol>
           )}
+          {completedCourses.length > 0 ? <Button variant="ghost" size="sm" aria-expanded={showCompletedCourses} onClick={() => setShowCompletedCourses((value) => !value)}>{showCompletedCourses ? "收起已结束课程" : `已结束 ${completedCourses.length} 节 · 展开`}</Button> : null}
+          {(showCompletedCourses ? courses.length : courses.length - completedCourses.length) > PREVIEW_LIMIT ? <Button variant="ghost" size="sm" onClick={openSchedule}>查看全部课程 →</Button> : null}
         </section>
 
         <section className="content-section todo-section" aria-labelledby="todo-heading">
           <header className="section-heading">
-            <h2 id="todo-heading">待办</h2>
-            <span>{deadlines.length} 项</span>
+            <h2 id="todo-heading">近期截止</h2>
+            <span>未来 7 天 · 含近 7 天逾期</span>
           </header>
 
           {retainedDegradedAt ? (
@@ -433,77 +461,56 @@ export const DashboardView = ({
             </p>
           ) : null}
 
-          {deadlines.length === 0 ? (
-            <div className="quiet-empty-state quiet-empty-compact">暂无待办</div>
+          {recentDeadlines.length === 0 ? (
+            <div className="quiet-empty-state quiet-empty-compact">近期没有待完成的截止事项</div>
           ) : (
-            groupDeadlines(deadlines, now).map((group) => {
-              if (group.items.length === 0) return null;
-              const collapsed = group.key === "farther" && !showFartherDeadlines;
-              return (
-                <div key={group.key} className="todo-group">
-                  {group.key === "farther" ? (
-                    <button
-                      type="button"
-                      className="todo-group-toggle"
-                      aria-expanded={showFartherDeadlines}
-                      onClick={() => setShowFartherDeadlines((current) => !current)}
-                    >
-                      {collapsed ? `展开更远（${group.items.length} 项）` : "收起更远"}
-                    </button>
-                  ) : (
-                    <p className="todo-group-label">{group.label}</p>
-                  )}
-                  {!collapsed ? (
-                    <ol className="todo-list">
-                      {group.items.map((deadline) => {
-                        const isCompleted = Boolean(
-                          personalizations[`calendar:${deadline.id}`]?.completed ||
-                          personalizations[`deadline:${deadline.id}`]?.completed
-                        );
-                        return (
-                          <li key={deadline.id} className={`todo-item${isCompleted ? " is-complete" : ""}`}>
-                            <span
-                              className={`priority-mark priority-${deadline.priority}`}
-                              aria-label={priorityLabelMap[deadline.priority]}
-                            />
-                            <div className="todo-content">
-                              <strong>{deadline.title}</strong>
-                              <span>
-                                {deadline.courseName ?? deadlineKindLabelMap[deadline.kind]}
-                              </span>
-                            </div>
-                            <div className="todo-deadline">
-                              <strong>{formatCountdown(deadline.dueAt, isCompleted) || formatRelativeToNow(deadline.dueAt)}</strong>
-                              <span>{formatDateTime(deadline.dueAt)}</span>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  ) : null}
-                </div>
-              );
-            })
+            <ol className="todo-list">
+              {recentDeadlines.slice(0, PREVIEW_LIMIT).map((deadline) => (
+                <li key={deadline.id} className="todo-item">
+                  <span
+                    className={`priority-mark priority-${deadline.priority}`}
+                    aria-label={priorityLabelMap[deadline.priority]}
+                  />
+                  <div className="todo-content">
+                    <strong>{deadline.title}</strong>
+                    <span>{deadline.courseName ?? deadlineKindLabelMap[deadline.kind]}</span>
+                  </div>
+                  <div className="todo-deadline">
+                    <strong>{formatCountdown(deadline.dueAt, false, now) || formatRelativeToNow(deadline.dueAt)}</strong>
+                    <span>{formatDateTime(deadline.dueAt)}</span>
+                  </div>
+                </li>
+              ))}
+            </ol>
           )}
+          {deadlines.length > 0 ? <Button variant="ghost" size="sm" onClick={openSchedule}>{recentDeadlines.length > PREVIEW_LIMIT ? `查看其余 ${recentDeadlines.length - PREVIEW_LIMIT} 项及完整日程 →` : "全部截止事项与历史 →"}</Button> : null}
         </section>
-
-        {makeupDays.length > 0 || holidays.length > 0 ? (
+        {upcomingMakeupDays.length > 0 || upcomingHolidays.length > 0 ? (
           <section className="content-section makeup-card" aria-labelledby="makeup-heading">
             <header className="section-heading">
-              <h2 id="makeup-heading">本周调休</h2>
-              <span>仅提醒 · 以校历为准</span>
+              <h2 id="makeup-heading">近期调休</h2>
+              <span>未来 7 天</span>
             </header>
             <div className="makeup-card-body">
-              {holidays.map((holiday) => (
+              {upcomingHolidays.map((holiday) => (
                 <p key={`h-${holiday.date}`}><strong>{holiday.date.slice(5, 7)}月{holiday.date.slice(8, 10)}日</strong> {holiday.label}</p>
               ))}
-              {makeupDays.map((makeup) => (
+              {upcomingMakeupDays.map((makeup) => (
                 <p key={`m-${makeup.date}`}><strong>{makeup.date.slice(5, 7)}月{makeup.date.slice(8, 10)}日</strong> 补{["周一", "周二", "周三", "周四", "周五", "周六", "周日"][makeup.weekday - 1]}的课</p>
               ))}
             </div>
           </section>
         ) : null}
       </div>
+        </TabsContent>
+        {visitedSections.includes("assignments") ? <TabsContent value="assignments" forceMount hidden={activeSection !== "assignments"}><HubPanel hub={snapshot.hub} bridge={hub} now={currentDate} /></TabsContent> : null}
+        {visitedSections.includes("inbox") && inbox ? <TabsContent value="inbox" forceMount hidden={activeSection !== "inbox"}><InboxPanel key={snapshot.hub?.accountId ?? "local"} bridge={inbox} hub={snapshot.hub} assistant={assistant} /></TabsContent> : null}
+        {visitedSections.includes("tools") ? <TabsContent value="tools" forceMount hidden={activeSection !== "tools"} className="dashboard-tools">
+          {siteCapture ? <details><summary>网站采集</summary><SiteCapturePanel key={`sites:${snapshot.hub?.accountId ?? "local-manual"}`} bridge={siteCapture} accountId={snapshot.hub?.accountId ?? "local-manual"} /></details> : null}
+          {hubAx ? <details><summary>桌面文字采集</summary><AXCapturePanel key={`ax:${snapshot.hub?.accountId ?? "local-manual"}`} bridge={hubAx} hub={snapshot.hub} /></details> : null}
+          {hubTools ? <HubToolsPanel bridge={hubTools} hub={snapshot.hub} /> : null}
+        </TabsContent> : null}
+      </Tabs>
     </section>
   );
 };

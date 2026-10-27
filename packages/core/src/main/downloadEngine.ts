@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { copyFile, lstat, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
 import { app } from "electron";
 import type {
   CampusDownloadStatus,
@@ -53,6 +54,17 @@ export interface DownloadResponseRequest {
 export type DownloadResponseResolver = (
   request: DownloadResponseRequest
 ) => Promise<Response>;
+
+type DownloadEnqueueInput = Pick<DownloadQueueItem,
+  "url" | "fallbackUrl" | "expectedBytes" | "title" | "courseName" | "sourceId" | "semester">;
+
+const pathExists = async (path: string): Promise<boolean> => {
+  try { await lstat(path); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+};
 
 const DEFAULT_MAX_CONCURRENT = 3;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -109,6 +121,12 @@ export class DownloadEngine {
   private resolveResponse: DownloadResponseResolver;
   private persistChain: Promise<void> = Promise.resolve();
   private clearAllOperation: Promise<number> | null = null;
+  private enqueueChain: Promise<void> = Promise.resolve();
+  private cancellations = new Map<string, Promise<boolean>>();
+  private restartItems = new Set<string>();
+  // New paths have no prior ownership. Track partial-file creation until the
+  // first successful publication; restored tasks keep their existing paths.
+  private freshItems = new Map<string, boolean>();
 
   constructor(options: DownloadEngineOptions = {}) {
     if (!Number.isInteger(options.maxConcurrent ?? DEFAULT_MAX_CONCURRENT) ||
@@ -163,15 +181,13 @@ export class DownloadEngine {
     this.downloadRoot = downloadRoot;
   }
 
-  async enqueue(task: {
-    url: string;
-    fallbackUrl?: string;
-    expectedBytes?: number;
-    title: string;
-    courseName: string;
-    sourceId: CampusSourceId;
-    semester: string;
-  }): Promise<DownloadQueueItem> {
+  enqueue(task: DownloadEnqueueInput): Promise<DownloadQueueItem> {
+    const operation = this.enqueueChain.then(() => this.enqueueOne(task));
+    this.enqueueChain = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
+
+  private async enqueueOne(task: DownloadEnqueueInput): Promise<DownloadQueueItem> {
     if (this.clearAllOperation) {
       throw new Error("下载队列正在清空，请稍后重试。");
     }
@@ -179,10 +195,12 @@ export class DownloadEngine {
     const fileName = safePathSegment(basename(task.title), "文件名");
     const semester = safePathSegment(task.semester, "学期");
     const courseName = safePathSegment(task.courseName, "课程名");
-    const targetPath = join(this.downloadRoot, semester, courseName, fileName);
+    const targetDirectory = join(this.downloadRoot, semester, courseName);
 
     const existing = [...this.items.values()].find(
-      (item) => item.url === task.url && item.targetPath === targetPath
+      (item) => item.url === task.url && item.title === fileName &&
+        item.courseName === courseName && item.semester === semester &&
+        dirname(item.targetPath) === targetDirectory
     );
     if (existing) {
       const expectedBytes = task.expectedBytes;
@@ -201,8 +219,11 @@ export class DownloadEngine {
       }
       const targetMatches = targetSize !== null &&
         (expectedBytes === undefined || targetSize === expectedBytes);
+      this.assertItemAvailable(existing);
       if (existing.status === "ready" && targetMatches) return existing;
       if (existing.status === "syncing" || existing.status === "queued") return existing;
+
+      const oldJobId = this.jobIdFor(existing.id);
 
       existing.fallbackUrl = task.fallbackUrl;
       existing.expectedBytes = expectedBytes;
@@ -211,13 +232,27 @@ export class DownloadEngine {
       existing.downloadedBytes = 0;
       existing.failureMessage = undefined;
       existing.updatedAt = new Date().toISOString();
-      await rm(existing.temporaryPath, { force: true });
+      // The same job owns its partial until its aborted run has really exited.
+      // JobRegistry defers the resumed run, which performs the reset below.
+      this.restartItems.add(existing.id);
       await this.persist();
       this.onChanged?.();
-      this.schedule(existing);
+      this.assertItemAvailable(existing);
+      if (oldJobId === null || !this.registry.resume(oldJobId)) this.schedule(existing);
       return existing;
     }
 
+    const extension = extname(fileName);
+    const stem = fileName.slice(0, fileName.length - extension.length);
+    let targetPath: string;
+    for (let suffix = 1; ; suffix++) {
+      targetPath = join(targetDirectory, suffix === 1 ? fileName : `${stem} (${suffix})${extension}`);
+      const partial = `${targetPath}.part`;
+      const reserved = [...this.items.values()].some(item =>
+        item.targetPath === targetPath || item.temporaryPath === targetPath ||
+        item.targetPath === partial || item.temporaryPath === partial);
+      if (!reserved && !await pathExists(targetPath) && !await pathExists(partial)) break;
+    }
     const now = new Date().toISOString();
     const item: DownloadQueueItem = {
       id: randomUUID(),
@@ -238,6 +273,7 @@ export class DownloadEngine {
     };
 
     this.items.set(item.id, item);
+    this.freshItems.set(item.id, false);
     await this.persist();
     this.onChanged?.();
     this.schedule(item);
@@ -248,13 +284,26 @@ export class DownloadEngine {
     return (
       this.registry
         .allJobs()
+        .reverse()
         .find((job) => job.metadata === itemId)?.id ?? null
     );
   }
 
+  private assertItemAvailable(item: DownloadQueueItem): void {
+    if (this.items.get(item.id) !== item || this.cancellations.has(item.id)) {
+      throw new Error("下载任务正在取消或已移除，请稍后重试。");
+    }
+  }
+
+  private async removeOwnedPartial(item: DownloadQueueItem): Promise<void> {
+    if (this.freshItems.get(item.id) === false) return;
+    await rm(item.temporaryPath, { force: true });
+    if (this.freshItems.has(item.id)) this.freshItems.set(item.id, false);
+  }
+
   async pause(id: string): Promise<boolean> {
     const item = this.items.get(id);
-    if (!item || item.status === "ready" || item.status === "paused") return false;
+    if (!item || this.cancellations.has(id) || item.status === "ready" || item.status === "paused") return false;
     const jobId = this.jobIdFor(id);
     if (jobId === null || !this.registry.pause(jobId)) return false;
     item.status = "paused";
@@ -266,7 +315,7 @@ export class DownloadEngine {
 
   async resume(id: string): Promise<boolean> {
     const item = this.items.get(id);
-    if (!item || (item.status !== "paused" && item.status !== "failed")) return false;
+    if (!item || this.cancellations.has(id) || (item.status !== "paused" && item.status !== "failed")) return false;
     const jobId = this.jobIdFor(id);
     if (jobId === null || !this.registry.resume(jobId)) {
       // 终态（无对应 job 或 job 已结束）→ 重新排队
@@ -286,13 +335,27 @@ export class DownloadEngine {
     return true;
   }
 
-  async cancel(id: string): Promise<boolean> {
+  cancel(id: string): Promise<boolean> {
+    const pending = this.cancellations.get(id);
+    if (pending) return pending;
+    const operation = Promise.resolve().then(() => this.cancelItem(id));
+    this.cancellations.set(id, operation);
+    void operation.finally(() => { this.cancellations.delete(id); }).catch(() => undefined);
+    return operation;
+  }
+
+  private async cancelItem(id: string): Promise<boolean> {
     const item = this.items.get(id);
     if (!item) return false;
     const jobId = this.jobIdFor(id);
-    if (jobId !== null) this.registry.cancel(jobId);
+    if (jobId !== null) {
+      this.registry.cancel(jobId);
+      await this.registry.waitForJob(jobId);
+    }
     this.items.delete(id);
-    await rm(item.temporaryPath, { force: true });
+    this.restartItems.delete(id);
+    await this.removeOwnedPartial(item);
+    this.freshItems.delete(id);
     await this.persist();
     this.onChanged?.();
     return true;
@@ -301,7 +364,7 @@ export class DownloadEngine {
   /** 清空整个下载队列。活动任务会先取消，最终文件保留，仅删除临时文件。 */
   clearAll(): Promise<number> {
     if (this.clearAllOperation) return this.clearAllOperation;
-    const operation = Promise.resolve().then(() => this.performClearAll());
+    const operation = this.enqueueChain.then(() => this.performClearAll());
     this.clearAllOperation = operation;
     void operation.then(
       () => {
@@ -325,9 +388,11 @@ export class DownloadEngine {
     await this.registry.waitForIdle();
 
     this.items.clear();
+    this.restartItems.clear();
     await Promise.all(
-      items.map((item) => rm(item.temporaryPath, { force: true }).catch(() => undefined))
+      items.map((item) => this.removeOwnedPartial(item).catch(() => undefined))
     );
+    this.freshItems.clear();
     await this.persist();
     this.onChanged?.();
     return items.length;
@@ -378,6 +443,7 @@ export class DownloadEngine {
     for (const [id, item] of this.items) {
       if (item.status !== "ready" && item.status !== "failed") continue;
       this.items.delete(id);
+      this.freshItems.delete(id);
       removed += 1;
     }
     if (removed > 0) {
@@ -469,6 +535,7 @@ export class DownloadEngine {
         if (!current) return;
         current.status = "syncing";
         try {
+          if (this.restartItems.delete(current.id)) await this.removeOwnedPartial(current);
           await this.doDownload(current, signal);
         } finally {
           // 确保 waitForIdle 返回前最终状态已持久化（避免与清理竞态）。
@@ -495,6 +562,7 @@ export class DownloadEngine {
     const controller = new AbortController();
     const onAbort = (): void => controller.abort();
     jobSignal.addEventListener("abort", onAbort, { once: true });
+    if (jobSignal.aborted) controller.abort();
     try {
       await this.downloadStream(item, controller);
     } finally {
@@ -506,10 +574,14 @@ export class DownloadEngine {
     item: DownloadQueueItem,
     controller: AbortController
   ): Promise<void> {
+    controller.signal.throwIfAborted();
     await mkdir(dirname(item.targetPath), { recursive: true });
     let resumeOffset = 0;
     try {
       resumeOffset = (await stat(item.temporaryPath)).size;
+      if (this.freshItems.get(item.id) === false) {
+        throw new Error("下载临时路径已被其他文件占用，原文件未修改。");
+      }
       item.downloadedBytes = resumeOffset;
     } catch (error) {
       if (
@@ -522,6 +594,7 @@ export class DownloadEngine {
       }
     }
 
+    controller.signal.throwIfAborted();
     const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     let response: Response;
     try {
@@ -547,17 +620,31 @@ export class DownloadEngine {
     }
     const contentLength = response.headers.get("content-length");
     const responseBytes = contentLength ? Number.parseInt(contentLength, 10) : null;
-    const responseTotalBytes = responseBytes !== null &&
+    let rangeTotalBytes: number | undefined;
+    if (response.status === 206) {
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+      const start = Number(range?.[1]);
+      const end = Number(range?.[2]);
+      const total = Number(range?.[3]);
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total) ||
+        start !== resumeOffset || end < start || total <= end ||
+        (responseBytes !== null && responseBytes !== end - start + 1)) {
+        await response.body?.cancel();
+        throw new Error("下载响应 Content-Range 与当前断点不匹配。");
+      }
+      rangeTotalBytes = total;
+    }
+    const responseTotalBytes = rangeTotalBytes ?? (responseBytes !== null &&
       Number.isSafeInteger(responseBytes) &&
       responseBytes >= 0
       ? resumeOffset + responseBytes
-      : item.expectedBytes;
+      : item.expectedBytes);
     item.totalBytes = responseTotalBytes ?? 0;
 
     // zju-learning-assistant src-tauri/src/controller.rs:779-816 uses the
     // selected reference/preview response length for its final skip decision.
     // Preview files can legitimately differ from the upload metadata size.
-    if (resumeOffset === 0 && responseTotalBytes !== undefined) {
+    if (!this.freshItems.has(item.id) && resumeOffset === 0 && responseTotalBytes !== undefined) {
       try {
         const targetSize = (await stat(item.targetPath)).size;
         if (targetSize === responseTotalBytes) {
@@ -581,15 +668,23 @@ export class DownloadEngine {
     }
     const reader = response.body?.getReader();
     if (!reader) throw new Error("无法读取下载响应流。");
-    const file = await open(item.temporaryPath, resumeOffset > 0 ? "a" : "w");
+    const mode = resumeOffset > 0 ? "a" : this.freshItems.get(item.id) === false ? "wx" : "w";
+    let file: Awaited<ReturnType<typeof open>>;
+    try {
+      file = await open(item.temporaryPath, mode);
+    } catch (error) {
+      try { await reader.cancel(); } finally { reader.releaseLock(); }
+      throw error;
+    }
+    if (this.freshItems.has(item.id)) this.freshItems.set(item.id, true);
 
     try {
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
         if (controller.signal.aborted) {
           throw new DOMException("下载已取消。", "AbortError");
         }
+        if (done) break;
         if (value) {
           await file.write(value);
           item.downloadedBytes += value.byteLength;
@@ -607,7 +702,16 @@ export class DownloadEngine {
       );
     }
 
-    await rename(item.temporaryPath, item.targetPath);
+    controller.signal.throwIfAborted();
+    if (this.freshItems.has(item.id)) {
+      // Exclusive copy also works on download directories without hard-link
+      // support and refuses a destination that appeared after reservation.
+      await copyFile(item.temporaryPath, item.targetPath, constants.COPYFILE_EXCL);
+      this.freshItems.delete(item.id);
+      await rm(item.temporaryPath);
+    } else {
+      await rename(item.temporaryPath, item.targetPath);
+    }
     item.status = "ready";
     item.failureMessage = undefined;
     item.updatedAt = new Date().toISOString();

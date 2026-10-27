@@ -1,11 +1,7 @@
 /*
- * Learning-platform (学在浙大) family of the ZJU unified-auth client.
- *
- * Split out of zjuUnifiedAuth.ts. The bodies are the
- * originals with only mechanical renames: the session maps belong to this class and the
- * shared request/CAS helpers arrive through the injected host, while the download transport
- * is passed in because only this family uses it. The connect path retries a transient
- * session timeout once and falls back to a fresh CAS login.
+ * Learning-platform service: keeps account-scoped sessions and authenticated
+ * downloads behind the injected host, bounds transient retries and invalidates
+ * pending session work when cleared.
  */
 import { computeRequestFingerprint } from "./requestFingerprint";
 import { LEARNING_API_INITIAL_RETRY_DELAY_MS, LEARNING_API_MAX_ATTEMPTS, LEARNING_API_TIMEOUT_MS, LEARNING_COURSES_URL, LEARNING_SEMESTERS_URL, LEARNING_SERVICE_HOME_URL, LEARNING_TODOS_URL, ZJU_BROWSER_USER_AGENT } from "./zjuAuthConfig";
@@ -14,12 +10,14 @@ import type { ZjuAuthCredentials, ZjuAuthHttpResponse, ZjuLearningDownloadReques
 import { CookieJar, cookieHeaderHasName, getHeader, getHeaderValues } from "./zjuAuthCookies";
 import { findLearningMetaRefreshTarget, isRedirect, resolveLearningRedirect, serviceBodyIndicatesExpiredSession, validateLearningRedirect, validateStatus } from "./zjuAuthParsing";
 import type { ZjuAuthRequestHost } from "./zjuAuthHost";
+import { ZjuSessionEpoch } from "./zjuAuthSession";
 
 export class ZjuLearningApi {
   readonly #host: ZjuAuthRequestHost;
   readonly #downloadTransport: ZjuLearningDownloadTransport;
   readonly #sessions = new Map<string, CookieJar>();
   readonly #pendingSessions = new Map<string, Promise<CookieJar>>();
+  readonly #epoch = new ZjuSessionEpoch();
 
   constructor(host: ZjuAuthRequestHost, downloadTransport: ZjuLearningDownloadTransport) {
     this.#host = host;
@@ -27,6 +25,7 @@ export class ZjuLearningApi {
   }
 
   clear(): void {
+    this.#epoch.invalidate();
     this.#sessions.clear();
     this.#pendingSessions.clear();
   }
@@ -41,10 +40,12 @@ export class ZjuLearningApi {
 
   async #requestEndpoint(
     session: CookieJar,
-    url: string
+    url: string,
+    epoch: number
   ): Promise<ZjuAuthHttpResponse> {
     let retryDelayMs = LEARNING_API_INITIAL_RETRY_DELAY_MS;
     for (let attempt = 0; attempt < LEARNING_API_MAX_ATTEMPTS; attempt += 1) {
+      this.#epoch.assertCurrent(epoch);
       try {
         const response = await this.#host.request("GET", url, {
           cookie: session.header(url),
@@ -52,12 +53,14 @@ export class ZjuLearningApi {
           headers: {},
           timeoutMs: LEARNING_API_TIMEOUT_MS
         });
+        this.#epoch.assertCurrent(epoch);
         session.store(
           url,
           getHeaderValues(response.headers, "set-cookie")
         );
         return response;
       } catch (error) {
+        this.#epoch.assertCurrent(epoch);
         const transient =
           error instanceof ZjuUnifiedAuthError &&
           (error.code === "timeout" || error.code === "network-error");
@@ -83,16 +86,19 @@ export class ZjuLearningApi {
   }
 
   async #connect(casCookies: CookieJar): Promise<CookieJar> {
+    const epoch = this.#epoch.capture();
     const learningCookies = casCookies.createLearningServiceSessionJar();
     let current = new URL(LEARNING_SERVICE_HOME_URL);
 
     for (let hop = 0; hop < 15; hop += 1) {
+      this.#epoch.assertCurrent(epoch);
       validateLearningRedirect(current);
       const response = await this.#host.request("GET", current.href, {
         cookie: learningCookies.header(current.href),
         minimalHeaders: true,
         headers: {}
       });
+      this.#epoch.assertCurrent(epoch);
       learningCookies.store(
         current.href,
         getHeaderValues(response.headers, "set-cookie")
@@ -161,11 +167,14 @@ export class ZjuLearningApi {
   async #connectWithRetry(
     casCookies: CookieJar
   ): Promise<CookieJar> {
+    const epoch = this.#epoch.capture();
     // Transient timeout/network failures are retried once after 300 ms.
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      this.#epoch.assertCurrent(epoch);
       try {
         return await this.#connect(casCookies);
       } catch (error) {
+        this.#epoch.assertCurrent(epoch);
         const transient =
           error instanceof ZjuUnifiedAuthError &&
           (error.code === "timeout" || error.code === "network-error");
@@ -192,9 +201,12 @@ export class ZjuLearningApi {
     const pending = this.#pendingSessions.get(username);
     if (pending) return pending;
 
+    const epoch = this.#epoch.capture();
     const operation = this.#host.authenticateCas(credentials).then(
       async ({ username: authenticatedUsername, cookies }) => {
+        this.#epoch.assertCurrent(epoch);
         const session = await this.#connectWithRetry(cookies);
+        this.#epoch.assertCurrent(epoch);
         this.#sessions.set(authenticatedUsername, session);
         return session;
       }
@@ -213,6 +225,7 @@ export class ZjuLearningApi {
     credentials: ZjuAuthCredentials,
     request: ZjuLearningServiceRequest
   ): Promise<ZjuLearningServiceResponse> {
+    const epoch = this.#epoch.capture();
     // B4-1：请求版本指纹在发起 HTTP 处构造（方法+主机+路径+静态字段名，不含任何值）。
     const { endpoint, requestFingerprint } = (() => {
       if (request.operation === "todos") {
@@ -298,7 +311,9 @@ export class ZjuLearningApi {
     // Only the first expired response can continue; every later path exits.
     for (let attempt = 0; ; attempt += 1) {
       const session = await this.#getSession(credentials);
-      const response = await this.#requestEndpoint(session, endpoint);
+      this.#epoch.assertCurrent(epoch);
+      const response = await this.#requestEndpoint(session, endpoint, epoch);
+      this.#epoch.assertCurrent(epoch);
 
       const redirected = isRedirect(response.status);
       const expired =
@@ -327,6 +342,7 @@ export class ZjuLearningApi {
     credentials: ZjuAuthCredentials,
     request: ZjuLearningDownloadRequest
   ): Promise<Response> {
+    const epoch = this.#epoch.capture();
     if (!/^[1-9]\d*$/.test(request.uploadId) ||
       !/^[1-9]\d*$/.test(request.referenceId)) {
       throw new ZjuUnifiedAuthError(
@@ -347,17 +363,24 @@ export class ZjuLearningApi {
     // reference blob first, then the upload blob, with five exponential retries.
     // CampusOS returns the stream to its download engine instead of writing here.
     for (let attempt = 0; attempt < 5; attempt += 1) {
+      this.#epoch.assertCurrent(epoch);
       const session = await this.#getSession(credentials);
-      const requestEndpoint = (url: string) => this.#downloadTransport({
-        method: "GET",
-        url,
-        signal: request.signal,
-        headers: {
-          "User-Agent": ZJU_BROWSER_USER_AGENT,
-          ...(session.header(url) ? { Cookie: session.header(url)! } : {}),
-          ...(request.range ? { Range: request.range } : {})
-        }
-      });
+      const requestEndpoint = async (url: string) => {
+        this.#epoch.assertCurrent(epoch);
+        const response = await this.#downloadTransport({
+          method: "GET",
+          url,
+          signal: request.signal,
+          headers: {
+            "User-Agent": ZJU_BROWSER_USER_AGENT,
+            ...(session.header(url) ? { Cookie: session.header(url)! } : {}),
+            ...(request.range ? { Range: request.range } : {})
+          }
+        });
+        try { this.#epoch.assertCurrent(epoch); }
+        catch (error) { await response.body?.cancel(); throw error; }
+        return response;
+      };
 
       let response = await requestEndpoint(referenceUrl);
       if (!response.ok) {
@@ -370,6 +393,7 @@ export class ZjuLearningApi {
         isRedirect(response.status);
       if (expired && !reauthenticated) {
         await response.body?.cancel();
+        this.#epoch.assertCurrent(epoch);
         this.#sessions.delete(username);
         reauthenticated = true;
         continue;

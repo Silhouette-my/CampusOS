@@ -20,6 +20,19 @@ import {
   createCampusmodSigningPayload,
   verifyPackageContent
 } from "./packageSignature";
+import {
+  backupDirectoryPattern,
+  normalizeArchivePath,
+  sha256,
+  stagingDirectoryPattern,
+  trashDirectoryPattern
+} from "./campusmodArchivePaths";
+import { unpackArchive } from "./campusmodArchiveUnpack";
+import { defaultLimits, type CampusmodPackageLimits } from "./campusmodPackageLimits";
+import {
+  parseManifest,
+  type CampusmodEntrypoints
+} from "./campusmodManifest";
 
 const MANIFEST_PATH = "manifest.json";
 const INSTALL_METADATA_PATH = ".campusmod-install.json";
@@ -131,20 +144,6 @@ const legacyCapabilityAudit: CapabilityAudit = {
   status: "verified",
   findings: []
 };
-
-import {
-  backupDirectoryPattern,
-  normalizeArchivePath,
-  sha256,
-  stagingDirectoryPattern,
-  trashDirectoryPattern
-} from "./campusmodArchivePaths";
-import { unpackArchive } from "./campusmodArchiveUnpack";
-import { defaultLimits, type CampusmodPackageLimits } from "./campusmodPackageLimits";
-import {
-  parseManifest,
-  type CampusmodEntrypoints
-} from "./campusmodManifest";
 
 export interface CampusmodPackageRegistry {
   inspect: (sourcePath: string) => Promise<CampusmodPackageInspection>;

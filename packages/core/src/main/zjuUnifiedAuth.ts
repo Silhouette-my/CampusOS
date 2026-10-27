@@ -390,11 +390,14 @@ class ZjuUnifiedAuthClient {
   async authenticate(
     credentials: ZjuAuthCredentials & { program: AcademicProgram }
   ): Promise<ZjuAuthenticationResult> {
+    const generation = this.#sessionGeneration;
     const initialCasSession = await this.#authenticateCas(credentials);
+    if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
     const { username } = initialCasSession;
 
     if (credentials.program === "graduate") {
       const token = await this.#graduate.connect(initialCasSession.cookies);
+      if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
       const gradesResponse = await this.#request("POST", GRADUATE_GRADES_URL, {
         body: "",
         headers: {
@@ -420,6 +423,7 @@ class ZjuUnifiedAuthClient {
         username,
         authenticatedAt
       );
+      if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
       this.#graduate.setSession(username, token);
       return {
         provider: "zju-unified-auth",
@@ -434,6 +438,7 @@ class ZjuUnifiedAuthClient {
     let casCookies = initialCasSession.cookies;
     // Only the first rejected SSO result can continue; every later path exits.
     for (let attempt = 0; ; attempt += 1) {
+      if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
       const authenticatedAt = this.#now().toISOString();
       const serviceResults = await Promise.allSettled([
         this.#learning.connectWithRetry(casCookies),
@@ -444,6 +449,7 @@ class ZjuUnifiedAuthClient {
           authenticatedAt
         ),
       ] as const);
+      if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
       const rejected = serviceResults.find(
         (result): result is PromiseRejectedResult => result.status === "rejected"
       );
@@ -473,6 +479,7 @@ class ZjuUnifiedAuthClient {
       const serviceCookies = fulfilled[1].value;
       const qualityResult = fulfilled[2].value;
       const authenticatedProfile = qualityResult.profile;
+      if (generation !== this.#sessionGeneration) throw new ZjuUnifiedAuthError("service-verification-failed", "账号连接已变更，请重新刷新。");
       this.#undergraduate.setSession(username, serviceCookies);
       this.#learning.setSession(username, learningCookies);
       this.#quality.setSession(username, qualityResult.session);

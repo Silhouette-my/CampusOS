@@ -16,6 +16,73 @@ afterEach(async () => {
 });
 
 describe("DownloadEngine", () => {
+  it("keeps concurrent same-name downloads distinct and deduplicates the same source", async () => {
+    const storageRoot = await mkdtemp(join(tmpdir(), "campusos-download-collision-"));
+    temporaryDirectories.push(storageRoot);
+    const engine = new DownloadEngine({
+      downloadRoot: storageRoot, persistencePath: join(storageRoot, "queue.json"),
+      resolveResponse: async ({ item }) => new Response(item.url.endsWith("one") ? "one" : "two", { headers: { "content-length": "3" } })
+    });
+    const base = { title: "lecture.pdf", courseName: "Course", sourceId: "learning-platform" as const, semester: "2026" };
+    const [first, second, repeated] = await Promise.all([
+      engine.enqueue({ ...base, url: "https://synthetic.example/one" }),
+      engine.enqueue({ ...base, url: "https://synthetic.example/two" }),
+      engine.enqueue({ ...base, url: "https://synthetic.example/two" })
+    ]);
+    await engine.waitForIdle();
+    expect(first.targetPath).toBe(join(storageRoot, "2026", "Course", "lecture.pdf"));
+    expect(second.targetPath).toBe(join(storageRoot, "2026", "Course", "lecture (2).pdf"));
+    expect(repeated.id).toBe(second.id);
+    expect(engine.allTasks).toHaveLength(2);
+    expect(await readFile(first.targetPath, "utf8")).toBe("one");
+    expect(await readFile(second.targetPath, "utf8")).toBe("two");
+  });
+
+  it.each(["target", "partial"])("preserves a pre-existing %s file when reserving a new download", async existingKind => {
+    const storageRoot = await mkdtemp(join(tmpdir(), "campusos-download-existing-"));
+    temporaryDirectories.push(storageRoot);
+    const directory = join(storageRoot, "2026", "Course");
+    await mkdir(directory, { recursive: true });
+    const existingPath = join(directory, `lecture.pdf${existingKind === "partial" ? ".part" : ""}`);
+    await writeFile(existingPath, "unrelated original");
+    const engine = new DownloadEngine({
+      downloadRoot: storageRoot, persistencePath: join(storageRoot, "queue.json"),
+      resolveResponse: async () => new Response("new", { headers: { "content-length": "3" } })
+    });
+    const item = await engine.enqueue({ title: "lecture.pdf", courseName: "Course", sourceId: "learning-platform", semester: "2026", url: "https://synthetic.example/new" });
+    await engine.waitForIdle();
+    expect(item.targetPath).toBe(join(directory, "lecture (2).pdf"));
+    expect(await readFile(existingPath, "utf8")).toBe("unrelated original");
+    expect(await readFile(item.targetPath, "utf8")).toBe("new");
+  });
+
+  it.each(["target", "partial"])("does not overwrite or delete an unrelated %s created after reservation", async existingKind => {
+    const storageRoot = await mkdtemp(join(tmpdir(), "campusos-download-late-file-"));
+    temporaryDirectories.push(storageRoot);
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const requestStarted = new Promise<void>(resolve => { started = resolve; });
+    const engine = new DownloadEngine({
+      downloadRoot: storageRoot, persistencePath: join(storageRoot, "queue.json"),
+      resolveResponse: async () => {
+        started();
+        await gate;
+        return new Response("new", { headers: { "content-length": "3" } });
+      }
+    });
+    const item = await engine.enqueue({ title: "lecture.pdf", courseName: "Course", sourceId: "learning-platform", semester: "2026", url: "https://synthetic.example/new" });
+    await requestStarted;
+    const unrelated = existingKind === "target" ? item.targetPath : item.temporaryPath;
+    await writeFile(unrelated, "unrelated original");
+    release();
+    await engine.waitForIdle();
+    expect(item.status).toBe("failed");
+    expect(await readFile(unrelated, "utf8")).toBe("unrelated original");
+    await engine.cancel(item.id);
+    expect(await readFile(unrelated, "utf8")).toBe("unrelated original");
+  });
+
   it("uses an updated root for new downloads without rewriting existing task paths", async () => {
     const storageRoot = await mkdtemp(join(tmpdir(), "campusos-download-root-"));
     temporaryDirectories.push(storageRoot);
@@ -77,7 +144,7 @@ describe("DownloadEngine", () => {
     expect(saved).toHaveLength(1);
   });
 
-  it("downloads a queued file atomically and restores its completed record", async () => {
+  it("publishes a queued file and restores its completed record", async () => {
     const payload = Buffer.from("CampusOS download fixture", "utf8");
     const server = createServer((_request, response) => {
       response.writeHead(200, {
@@ -345,7 +412,7 @@ describe("DownloadEngine", () => {
       expect(headers.Range).toBe("bytes=7-");
       return new Response("-end", {
         status: 206,
-        headers: { "content-length": "4" }
+        headers: { "content-length": "4", "content-range": "bytes 7-10/11" }
       });
     });
     const engine = new DownloadEngine({
@@ -366,6 +433,33 @@ describe("DownloadEngine", () => {
     expect(engine.allTasks[0]?.status).toBe("ready");
     await expect(readFile(targetPath, "utf8")).resolves.toBe("partial-end");
     expect(save).toHaveBeenCalled();
+  });
+
+  it.each([null, "invalid", "bytes 0-3/11"])("rejects a resumed response with mismatched Content-Range: %s", async contentRange => {
+    const storageRoot = await mkdtemp(join(tmpdir(), "campusos-range-boundary-"));
+    temporaryDirectories.push(storageRoot);
+    const targetPath = join(storageRoot, "resume.bin");
+    const temporaryPath = `${targetPath}.part`;
+    await writeFile(temporaryPath, "partial");
+    const headers = new Headers({ "content-length": "4" });
+    if (contentRange !== null) headers.set("content-range", contentRange);
+    const item: DownloadQueueItem = {
+      id: "resumed", url: "https://synthetic.example/resume.bin", title: "resume.bin",
+      courseName: "Synthetic", semester: "2026", sourceId: "learning-platform",
+      targetPath, temporaryPath, totalBytes: 11, downloadedBytes: 7, status: "queued",
+      createdAt: "2026-10-23T00:00:00Z", updatedAt: "2026-10-23T00:00:00Z"
+    };
+    const engine = new DownloadEngine({
+      downloadRoot: storageRoot, persistencePath: join(storageRoot, "queue.json"),
+      queuePersistence: { load: async () => [item], save: async () => undefined },
+      resolveResponse: async () => new Response("-end", { status: 206, headers })
+    });
+    await engine.loadPersisted();
+    await engine.waitForIdle();
+    expect(engine.allTasks[0]?.status).toBe("failed");
+    expect(engine.allTasks[0]?.failureMessage).toContain("Content-Range");
+    expect(await readFile(temporaryPath, "utf8")).toBe("partial");
+    await expect(readFile(targetPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("exposes a failed download reason in the renderer task summary", async () => {
@@ -457,19 +551,15 @@ describe("DownloadEngine", () => {
       maxConcurrent: 1,
       resolveResponse: async ({ signal }) => {
         activeRequestStarted();
-        await new Promise<void>((_resolve, reject) => {
-          signal.addEventListener(
-            "abort",
-            () => {
+        return new Response(new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(new TextEncoder().encode("partial"));
+            signal.addEventListener("abort", () => {
               abortObserved();
-              void abortCleanupReleased.then(() => {
-                reject(new DOMException("Aborted", "AbortError"));
-              });
-            },
-            { once: true }
-          );
-        });
-        throw new Error("unreachable");
+              void abortCleanupReleased.then(() => stream.error(new DOMException("Aborted", "AbortError")));
+            }, { once: true });
+          }
+        }), { headers: { "content-length": "100" } });
       }
     });
 
@@ -485,8 +575,7 @@ describe("DownloadEngine", () => {
       semester: "2026-fall"
     });
     await activeStarted;
-    await mkdir(join(active.temporaryPath, ".."), { recursive: true });
-    await writeFile(active.temporaryPath, "partial", "utf8");
+    await vi.waitFor(async () => expect(await readFile(active.temporaryPath, "utf8")).toBe("partial"));
 
     const clearing = engine.clearAll();
     await activeAbortObserved;

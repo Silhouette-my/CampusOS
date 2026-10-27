@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "accountId": "synthetic-account",
+  "sync": {
+    "connector": "synthetic-learning",
+    "scope": "course:physics",
+    "coverage": "complete",
+    "successful": true,
+    "attemptedAt": "2026-10-14T01:00:00.000Z",
+    "observedAt": "2026-10-14T01:00:00.000Z",
+    "sourceStatus": "ok",
+    "removalSemantics": true,
+    "assignments": [
+      {
+        "sourceId": "lab-report-1",
+        "title": "Lab report",
+        "courseName": "Physics",
+        "dueAt": "2026-10-20T16:00:00.000Z",
+        "submissionStatus": "pending",
+        "assessmentObservedAt": "2026-10-14T01:00:00.000Z"
+      }
+    ]
+  }
+}

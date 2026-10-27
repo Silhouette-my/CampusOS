@@ -909,8 +909,13 @@ describe("undergraduate practice and course catalog projections", () => {
     });
 
     expect(catalog.courses).toHaveLength(1);
-    expect(catalog.courses[0]?.sessions).toHaveLength(1);
-    expect(catalog.courses[0]?.sessions[0]).toMatchObject({ periods: [1, 2], firstHalf: true, secondHalf: true });
+    // Period 2 exists only in the second half; merging it into a both-half
+    // period [1,2] would invent period 2 in the first half.
+    expect(catalog.courses[0]?.sessions).toHaveLength(2);
+    expect(catalog.courses[0]?.sessions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ periods: [1], firstHalf: true, secondHalf: true }),
+      expect.objectContaining({ periods: [2], firstHalf: false, secondHalf: true })
+    ]));
     expect(catalog.courses[0]?.examSourceIds).toEqual(["exam-1"]);
   });
 

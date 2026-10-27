@@ -1,3 +1,5 @@
+import { appendDiagnosticEntry } from "./diagnosticLogStore";
+
 export type RefreshSourceStatus =
   | "live"
   | "cache"
@@ -237,4 +239,3 @@ export const pluginRefreshCoordinator = createRefreshCoordinator({
     });
   }
 });
-import { appendDiagnosticEntry } from "./diagnosticLogStore";

@@ -34,6 +34,18 @@ export const academicSemesterKey = (
   semesterNumber: AcademicSemesterNumber
 ): string => `${academicYearStart}:${semesterNumber}`;
 
+/** Convert the academic-calendar label to the same key used by timetable semesters. */
+export const academicSemesterKeyFromLabel = (label: string): string | null => {
+  const normalized = label.trim().replaceAll("–", "-").replaceAll("—", "-");
+  const year = /(20\d{2})\s*-\s*20\d{2}/.exec(normalized);
+  if (!year) return null;
+  const standaloneTerm = normalized.replace(/含\s*(?:小)?短学期/g, "");
+  if (/(?:^|[^含])(?:短学期|小学期)/.test(standaloneTerm)) return `${year[1]}:short`;
+  if (/秋|冬/.test(standaloneTerm)) return `${year[1]}:1`;
+  if (/春|夏/.test(standaloneTerm)) return `${year[1]}:2`;
+  return null;
+};
+
 export const formatAcademicSemesterLabel = (
   academicYearStart: number,
   semesterNumber: AcademicSemesterNumber
@@ -135,7 +147,11 @@ const sameRepeatPattern = (
 ): boolean =>
   left.dayOfWeek === right.dayOfWeek &&
   left.weekPattern === right.weekPattern &&
-  left.location === right.location;
+  left.location === right.location &&
+  left.teacher === right.teacher &&
+  left.confirmed === right.confirmed &&
+  left.weeks?.length === right.weeks?.length &&
+  (left.weeks?.every((week, index) => week === right.weeks?.[index]) ?? true);
 
 export const mergeAcademicTimetableSessions = (
   entries: readonly AcademicTimetableSessionContext[]
@@ -156,10 +172,13 @@ export const mergeAcademicTimetableSessions = (
     const firstPeriod = entry.session.periods[0];
     if (firstPeriod === undefined) continue;
 
+    // Only identical period spans may combine their half-semester flags.
+    // Matching just the first period would discard a longer source session.
     const duplicate = sessions.find(
       (current) =>
         sameRepeatPattern(current.session, entry.session) &&
-        current.session.periods.includes(firstPeriod)
+        current.session.periods.length === entry.session.periods.length &&
+        current.session.periods.every((period, index) => period === entry.session.periods[index])
     );
     if (duplicate) {
       duplicate.session.firstHalf ||= entry.session.firstHalf;
@@ -170,6 +189,8 @@ export const mergeAcademicTimetableSessions = (
     const adjacent = sessions.find(
       (current) =>
         sameRepeatPattern(current.session, entry.session) &&
+        current.session.firstHalf === entry.session.firstHalf &&
+        current.session.secondHalf === entry.session.secondHalf &&
         current.session.periods.at(-1)! + 1 === firstPeriod
     );
     if (adjacent) {

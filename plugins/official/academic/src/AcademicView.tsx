@@ -11,6 +11,7 @@ import type {
 } from "@campusos/shared";
 import {
   academicSemesterKey,
+  academicSemesterKeyFromLabel,
   academicSemesterNumberForSeason,
   formatAcademicSemesterLabel,
   mergeAcademicTimetableSessions,
@@ -109,6 +110,22 @@ const academicViewCache: AcademicViewCache = {
   calendar: null,
   catalogRecords: null,
   practiceRecords: null
+};
+
+const catalogSemesterKey = (
+  course: AcademicCourseCatalogData["courses"][number]
+): string | null => {
+  const labeledKey = course.semesterLabel
+    ? academicSemesterKeyFromLabel(course.semesterLabel)
+    : null;
+  if (labeledKey?.endsWith(":short")) return labeledKey;
+  if (course.academicYearStart !== null && course.season) {
+    const semesterNumber = academicSemesterNumberForSeason(course.season);
+    return semesterNumber === null
+      ? labeledKey
+      : academicSemesterKey(course.academicYearStart, semesterNumber);
+  }
+  return labeledKey;
 };
 
 export const resetAcademicViewCache = (): void => {
@@ -391,13 +408,15 @@ const TimetablePanel = ({
 
 const CourseCatalogPanel = ({
   capabilities,
-  snapshot
+  snapshot,
+  navigationTarget
 }: PluginComponentProps): JSX.Element => {
   const [records, setRecords] = useState<
     CapabilityRecord<AcademicCourseCatalogData>[]
   >(() => academicViewCache.catalogRecords ?? []);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [semesterKey, setSemesterKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(() => !academicViewCache.catalogRecords);
 
@@ -433,13 +452,49 @@ const CourseCatalogPanel = ({
       records.flatMap((record) =>
         (record.data?.courses ?? []).map((course) => ({
           ...course,
-          key: `${record.providerId}:${course.sourceId}`
+          key: `${record.providerId}:${course.sourceId}`,
+          semesterKey: catalogSemesterKey(course)
         }))
       ),
     [records]
   );
+  const currentSemesterKey = snapshot?.term?.label
+    ? academicSemesterKeyFromLabel(snapshot.term.label)
+    : null;
+  const semesterOptions = [...new Map(courses
+    .filter((course): course is typeof course & { semesterKey: string } => course.semesterKey !== null)
+    .map((course) => [course.semesterKey, course.semesterLabel ?? course.semesterKey])).entries()]
+    .sort(([left], [right]) => right.localeCompare(left));
+  if (currentSemesterKey && !semesterOptions.some(([key]) => key === currentSemesterKey)) {
+    semesterOptions.unshift([currentSemesterKey, `${snapshot?.term.label} · 暂无课程`]);
+  }
+  useEffect(() => {
+    if (navigationTarget?.viewId !== "academic") return;
+    const explicitSemesterKey = navigationTarget.semester
+      ? navigationTarget.semester.includes(":")
+        ? navigationTarget.semester
+        : academicSemesterKeyFromLabel(navigationTarget.semester)
+      : null;
+    if (explicitSemesterKey) setSemesterKey(explicitSemesterKey);
+    if (!navigationTarget.entityId) return;
+    const matchesTarget = (course: (typeof courses)[number]): boolean =>
+      course.key === navigationTarget.entityId ||
+      course.sourceId === navigationTarget.entityId ||
+      course.courseName === navigationTarget.entityId;
+    const target = courses.find((course) =>
+      matchesTarget(course) && course.semesterKey === explicitSemesterKey
+    ) ?? courses.find((course) =>
+      matchesTarget(course) && course.semesterKey === currentSemesterKey
+    ) ?? courses.find(matchesTarget);
+    if (target?.semesterKey && !explicitSemesterKey) setSemesterKey(target.semesterKey);
+  }, [courses, currentSemesterKey, navigationTarget]);
+  const selectedSemesterKey =
+    semesterKey === "all" || semesterOptions.some(([key]) => key === semesterKey)
+      ? semesterKey
+      : currentSemesterKey ?? "all";
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = courses.filter((course) =>
+    (selectedSemesterKey === "all" || course.semesterKey === selectedSemesterKey) &&
     `${course.courseName} ${course.courseCode ?? ""} ${
       course.semesterLabel ?? ""
     }`
@@ -455,6 +510,20 @@ const CourseCatalogPanel = ({
         <div>
           <h2>课程目录</h2>
         </div>
+        <select
+          aria-label="课程学期"
+          value={selectedSemesterKey}
+          onChange={(event) => {
+            setSemesterKey(event.target.value);
+            setSelectedId(null);
+          }}
+        >
+          {currentSemesterKey ? <option value={currentSemesterKey}>本学期</option> : null}
+          <option value="all">全部学期</option>
+          {semesterOptions
+            .filter(([key]) => key !== currentSemesterKey)
+            .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
         <Input
           className="w-[min(280px,42vw)]"
           value={query}
@@ -489,7 +558,7 @@ const CourseCatalogPanel = ({
               >
                 <strong>{course.courseName}</strong>
                 <span className="meta-line">
-                  {course.realId ?? course.courseCode ?? "课程代码未返回"} · {" "}
+                  {course.courseCode ?? course.realId ?? "课程代码未返回"} · {" "}
                   {course.semesterLabel ?? "学期待确认"} · {" "}
                   {course.derivedOnly ? "学分待出" : `${numberFormatter.format(course.credit)} 学分`}
                 </span>
@@ -501,10 +570,6 @@ const CourseCatalogPanel = ({
           <article className="academic-course-detail">
             <h3>{selected.courseName}</h3>
             <dl className="academic-detail-list">
-              <div>
-                <dt>课程标识</dt>
-                <dd>{selected.realId ?? selected.courseCode ?? "未返回"}</dd>
-              </div>
               <div>
                 <dt>课程代码</dt>
                 <dd>{selected.courseCode ?? "未返回"}</dd>

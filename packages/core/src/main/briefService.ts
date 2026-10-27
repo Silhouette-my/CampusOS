@@ -409,8 +409,11 @@ export const createBriefService = ({
         });
       }
       const freshItems: BriefCachedItem[] = [];
+      const seenFingerprints = new Set<string>();
       for (const item of outcome.items) {
-        if (await store.upsertItem(item)) freshItems.push(item);
+        if (seenFingerprints.has(item.fingerprint)) continue;
+        seenFingerprints.add(item.fingerprint);
+        if (!await store.findItem(item.fingerprint)) freshItems.push(item);
       }
 
       if (freshItems.length === 0) {
@@ -500,7 +503,7 @@ export const createBriefService = ({
         now(),
         timezone
       );
-      await store.saveSnapshot(snapshot);
+      await store.saveSnapshot(snapshot, freshItems);
       setState({ status: "ready", snapshot, error: null });
       return state;
     } catch (cause) {

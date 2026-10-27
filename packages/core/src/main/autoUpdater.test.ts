@@ -61,6 +61,7 @@ import {
 describe("auto updater", () => {
   beforeEach(async () => {
     mocks.app.isPackaged = false;
+    mocks.app.getName.mockReturnValue("CampusOS");
     mocks.handlers.clear();
     mocks.send.mockClear();
     mocks.updater.checkForUpdates.mockReset();
@@ -76,6 +77,12 @@ describe("auto updater", () => {
   it("reports development builds as unavailable without contacting a feed", async () => {
     expect(await checkForUpdates()).toEqual({ state: "unavailable" });
     expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled();
+  });
+  it.each(["campusos-local-test", "CampusOS Local Test"])("keeps %s local unsigned packages off the upstream release channel", async (name) => {
+    mocks.app.isPackaged = true; mocks.app.getName.mockReturnValue(name);
+    expect(await checkForUpdates()).toEqual({ state: "unavailable" });
+    expect(mocks.updater.checkForUpdates).not.toHaveBeenCalled();
+    expect(mocks.netFetch).not.toHaveBeenCalled();
   });
 
   it("resolves the CommonJS default export shape produced in packaged builds", () => {

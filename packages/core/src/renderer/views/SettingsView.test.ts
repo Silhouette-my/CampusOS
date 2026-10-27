@@ -252,6 +252,24 @@ afterEach(() => {
 });
 
 describe("SettingsView", () => {
+  it.each([
+    ["idle", "检查更新", "check"],
+    ["available", "下载更新", "download"],
+    ["downloading", "取消下载 0%", "cancelDownload"],
+    ["ready", "重启并安装", "install"]
+  ] as const)("shows a rejected %s update action in the panel", async (state, label, method) => {
+    installBridge(vi.fn(async () => connectedRecord));
+    const updates = window.campusos!.updates;
+    vi.mocked(updates.getStatus).mockResolvedValue({ state });
+    vi.mocked(updates[method]).mockRejectedValue(new Error("更新服务连接中断"));
+
+    render(createElement(SettingsView, { onRefresh: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("更新服务连接中断");
+  });
+
   it("shows app version, update availability, and the MIT license", async () => {
     installBridge(vi.fn(async () => connectedRecord));
 

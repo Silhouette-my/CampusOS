@@ -12,7 +12,7 @@ const userDataPath = await mkdtemp(join(tmpdir(), "campusos-theme-check-"));
 
 const app = await electron.launch({
   args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`],
-  env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" }
+  env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", CAMPUSOS_FIXTURE_OFFLINE: "1", CAMPUSOS_FIXTURE_USER_DATA: userDataPath }
 });
 
 try {

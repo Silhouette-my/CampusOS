@@ -3,15 +3,18 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createAccountProfileStore } from "../src/main/accountProfileStore";
+import { offlineFixtureEnvironment } from "./offlineFixture";
+import { attachRendererGuard } from "./rendererGuard";
 
 test("logout keeps local data but reopens an empty onboarding profile", async () => {
   const root = await mkdtemp(join(tmpdir(), "campusos-logout-e2e-"));
-  const launch = () => electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${root}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" } });
+  const launch = () => electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${root}`], env: offlineFixtureEnvironment(root) });
   let app = await launch();
   let closed = false;
   try {
     const encryptedBeforeLogout = await app.evaluate(({ safeStorage }) => safeStorage.encryptString("synthetic-profile-secret").toString("base64"));
     const page = await app.firstWindow();
+    attachRendererGuard(page);
     const task = await page.evaluate(() => window.campusos.schedule.saveTask({
       title: "Private account fixture", description: "", timeSpentMinutes: 0, timeNeededMinutes: 30,
       startAt: new Date().toISOString(), endAt: new Date(Date.now() + 1_800_000).toISOString(), location: "",
@@ -36,6 +39,7 @@ test("logout keeps local data but reopens an empty onboarding profile", async ()
     expect((await readFile(join(root, "campusos.sqlite"))).length).toBeGreaterThan(0);
     app = await launch(); closed = false;
     const fresh = await app.firstWindow();
+    attachRendererGuard(fresh);
     await expect(fresh.getByRole("button", { name: "开始配置", exact: true })).toBeVisible();
     expect(await fresh.evaluate(() => localStorage.getItem("account-private-fixture"))).toBeNull();
     expect((await fresh.evaluate(() => window.campusos.schedule.loadTasks())).tasks).toEqual([]);
@@ -65,6 +69,7 @@ test("logout keeps local data but reopens an empty onboarding profile", async ()
     profiles.activate(identity);
     app = await launch(); closed = false;
     const accountPage = await app.firstWindow();
+    attachRendererGuard(accountPage);
     expect(await app.evaluate(({ safeStorage }, value) => safeStorage.decryptString(Buffer.from(value, "base64")), ciphertext)).toBe(password);
     expect(await accountPage.evaluate(() => localStorage.getItem("account-private-fixture"))).toBeNull();
     // A broken vault must fail at the real sync IPC before network fan-out.

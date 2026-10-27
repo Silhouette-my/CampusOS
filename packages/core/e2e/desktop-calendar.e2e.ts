@@ -4,13 +4,23 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import koffi from "koffi";
 import { desktopPort, connectDesktop, calendarPanel, closeCalendarPanel } from "./desktopFixture";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
-test("calendar startup unlocks live after enabling CampusOS login startup", async () => {
+const setFixtureLoginItem = (app: Awaited<ReturnType<typeof electron.launch>>, enabled: boolean) =>
+  app.evaluate(({ app }, value) => {
+    const settings = app.getLoginItemSettings();
+    app.getLoginItemSettings = () => ({ ...settings, openAtLogin: value, executableWillLaunchAtLogin: value });
+  }, enabled);
+
+test("calendar startup follows the simulated login setting and persists its dependent preference", async () => {
   test.setTimeout(120000);
   const profile = await mkdtemp(join(tmpdir(), "campusos-startup-e2e-"));
   const port = await desktopPort();
-  const app = await electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", CAMPUSOS_DESKTOP_CDP_PORT: port } });
+  const app = await electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: offlineFixtureEnvironment(profile, { CAMPUSOS_DESKTOP_CDP_PORT: port }) });
   try {
+    // Exercise dependent UI/persistence without changing the user's OS login
+    // item. This fixture does not establish native launch-at-login acceptance.
+    await setFixtureLoginItem(app, false);
     const main = await app.firstWindow();
     await main.evaluate(() => window.campusos.desktopCalendarHost.start());
     const desk = await connectDesktop(app, port);
@@ -19,6 +29,7 @@ test("calendar startup unlocks live after enabling CampusOS login startup", asyn
     const hint = panel.getByText("请先在 CampusOS 设置中开启“开机启动”。", { exact: true });
     await expect(startup).toBeDisabled();
     await expect(hint).toBeVisible();
+    await setFixtureLoginItem(app, true);
     await main.evaluate(() => window.campusos.lifecycle.save({ launchAtLogin: true }));
     await expect(startup).toBeEnabled();
     await expect(hint).toHaveCount(0);
@@ -28,14 +39,15 @@ test("calendar startup unlocks live after enabling CampusOS login startup", asyn
     await closeCalendarPanel(panel);
     const reopened = await calendarPanel(app, desk, () => desk.getByRole("button", { name: "⚙ 设置" }).click());
     await expect(reopened.getByRole("checkbox", { name: "随 CampusOS 开机恢复" })).toBeChecked();
+    await setFixtureLoginItem(app, false);
     await main.evaluate(() => window.campusos.lifecycle.save({ launchAtLogin: false }));
     await expect(reopened.getByRole("checkbox", { name: "随 CampusOS 开机恢复" })).toBeDisabled();
     await expect(reopened.getByRole("checkbox", { name: "随 CampusOS 开机恢复" })).not.toBeChecked();
+    await setFixtureLoginItem(app, true);
     await main.evaluate(() => window.campusos.lifecycle.save({ launchAtLogin: true }));
     await expect(reopened.getByRole("checkbox", { name: "随 CampusOS 开机恢复" })).toBeEnabled();
     await expect(reopened.getByRole("checkbox", { name: "随 CampusOS 开机恢复" })).not.toBeChecked();
   } finally {
-    await app.evaluate(({ app: electronApp }) => electronApp.setLoginItemSettings({ openAtLogin: false }));
     await app.close();
     await rm(profile, { recursive: true, force: true });
   }
@@ -45,7 +57,7 @@ test("desktop calendar isolates DPI, saves through primary IPC and closes its na
   test.setTimeout(120000);
   const profile = await mkdtemp(join(tmpdir(), "campusos-desk-e2e-"));
   const port = await desktopPort();
-  const app = await electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", CAMPUSOS_DESKTOP_CDP_PORT: port } });
+  const app = await electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: offlineFixtureEnvironment(profile, { CAMPUSOS_DESKTOP_CDP_PORT: port }) });
   try {
     const main = await app.firstWindow();
     const before = await main.evaluate(() => ({ ratio: devicePixelRatio, width: innerWidth, height: innerHeight }));

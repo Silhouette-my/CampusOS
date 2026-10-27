@@ -183,4 +183,26 @@ export const migrate = (database: Database.Database): void => {
       saved_at TEXT NOT NULL
     );
   `);
+  // Derived assignment observations and user annotations, scoped to the account.
+  // The connector capability remains the source of assignments; this is not a
+  // second task source or a second database.
+  applyMigration(16, `
+    CREATE TABLE hub_journals (
+      account_key TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      journal_json TEXT NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+  `);
+  applyMigration(17, `
+    CREATE TABLE hub_local_state (
+      account_key TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      state_key TEXT NOT NULL,
+      state_json TEXT NOT NULL,
+      saved_at TEXT NOT NULL,
+      PRIMARY KEY (account_key, state_key)
+    );
+  `);
+
 };

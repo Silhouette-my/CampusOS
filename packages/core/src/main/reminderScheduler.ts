@@ -47,12 +47,11 @@ const clearScheduledTimers = (): void => {
 };
 
 const getNextFireAt = (): string | null => {
-  const reminders = [...scheduledReminderById.values()].sort(
-    (left, right) =>
-      new Date(left.fireAt).getTime() - new Date(right.fireAt).getTime()
-  );
-
-  return reminders[0]?.fireAt ?? null;
+  let next: ScheduledReminder | undefined;
+  for (const reminder of scheduledReminderById.values()) {
+    if (!next || Date.parse(reminder.fireAt) < Date.parse(next.fireAt)) next = reminder;
+  }
+  return next?.fireAt ?? null;
 };
 
 export const REMINDER_FIRED_CHANNEL = "campusos:reminder:fired";
@@ -78,7 +77,9 @@ const buildReminderBody = (reminder: ScheduledReminder): string => {
 };
 
 const emitReminderNotification = async (reminder: ScheduledReminder): Promise<void> => {
+  const offlineFixture = process.env.CAMPUSOS_FIXTURE_OFFLINE === "1";
   try {
+    if (!offlineFixture) {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) {
         win.webContents.send(REMINDER_FIRED_CHANNEL, {
@@ -92,6 +93,7 @@ const emitReminderNotification = async (reminder: ScheduledReminder): Promise<vo
           body: buildReminderBody(reminder)
         });
       }
+    }
     }
   } catch {
     // Window broadcast safe fallback
@@ -107,7 +109,7 @@ const emitReminderNotification = async (reminder: ScheduledReminder): Promise<vo
     sourceId: reminder.kind,
     entityId: reminder.id,
     publishedAt: reminder.fireAt,
-    showDesktop: true
+    showDesktop: !offlineFixture
   });
 };
 
@@ -223,6 +225,20 @@ export const scheduleWorkspaceReminders = (
   try { personalizations = loadCalendarEventPersonalizations(); } catch { /* Database unavailable in isolated schedulers. */ }
   const canonicalEventIds = new Set(snapshot?.calendarEvents?.map((event) => event.id) ?? []);
   const submittedIds = new Set(snapshot?.calendarEvents?.filter(event => event.submissionStatus === "submitted").map(event => event.id) ?? []);
+  const hubReminderBySourceId = new Map<string, boolean>();
+  for (const item of snapshot?.hub?.items ?? []) {
+    for (const member of [item, ...(item.linkedItems ?? [])]) {
+      if (!hubReminderBySourceId.has(member.source.sourceId)) {
+        hubReminderBySourceId.set(member.source.sourceId, item.shouldRemind);
+      }
+    }
+  }
+  const hubReminders = new Map<string, boolean>();
+  for (const event of snapshot?.calendarEvents ?? []) {
+    if (event.originCapability !== "learning.assignments@1") continue;
+    const shouldRemind = hubReminderBySourceId.get(event.originId);
+    if (shouldRemind !== undefined) hubReminders.set(event.id, shouldRemind);
+  }
   const personalizedEvents: Array<{
     eventId: string;
     title: string;
@@ -252,7 +268,9 @@ export const scheduleWorkspaceReminders = (
     }))
   ];
   const personalizedReminders: ScheduledReminder[] = personalizedEvents.flatMap((event) => {
-    if (personalizations[event.eventId]?.completed || submittedIds.has(event.eventId.replace(/^calendar:/, ""))) return [];
+    const calendarId = event.eventId.replace(/^calendar:/, "");
+    if (submittedIds.has(calendarId) || hubReminders.get(calendarId) === false ||
+      (!hubReminders.has(calendarId) && personalizations[event.eventId]?.completed)) return [];
     const leadMinutes = personalizations[event.eventId]?.reminderLeadMinutes;
     if (leadMinutes === null || leadMinutes === undefined) return [];
     const eventStartAt = event.eventStartAt;
@@ -275,6 +293,9 @@ export const scheduleWorkspaceReminders = (
     fireAtIso: string
   ): boolean => {
     if (submittedIds.has(deadlineId)) return true;
+    // Work done is not a submission. Hub evidence replaces legacy completion
+    // suppression for source-backed assignments, retaining existing scheduling.
+    if (hubReminders.has(deadlineId)) return hubReminders.get(deadlineId) === false;
     const p = personalizations[`calendar:${deadlineId}`] ??
       personalizations[`deadline:${deadlineId}`] ??
       personalizations[deadlineId];

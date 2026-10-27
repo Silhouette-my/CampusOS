@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>CampusOS 页面捕获</title>
+    <style>
+      body { width: 300px; padding: 14px; font: 14px system-ui, sans-serif; }
+      label, button, select { display: block; width: 100%; margin: 8px 0; }
+      button { padding: 7px; }
+      #status { min-height: 2.5em; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <h1>CampusOS 页面捕获</h1>
+    <label for="source">来源</label>
+    <select id="source"><option value="zdbk">zdbk</option><option value="pta">PTA</option></select>
+    <button id="authorize">授权此网站</button>
+    <button id="revoke">撤销此网站授权</button>
+    <button id="capture">预览所选文字</button>
+    <button id="stage">发送到桌面待审核</button>
+    <button id="inspect-site">预览当前页元数据（实验）</button>
+    <button id="stage-site">发送当前页元数据到桌面审核</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <pre id="preview" aria-label="捕获预览"></pre>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -353,7 +353,9 @@ export const normalizeTaskSeries = (source: LocalTaskRecord[]): LocalTaskRecord[
   const groups = new Map<string, LocalTaskRecord[]>();
   for (const task of tasks) {
     const group = task.seriesGroupId ?? task.id;
-    groups.set(group, [...(groups.get(group) ?? []), task]);
+    const members = groups.get(group);
+    if (members) members.push(task);
+    else groups.set(group, [task]);
   }
   for (const group of groups.values()) {
     group.sort((a, b) => a.seriesOccurrenceOffset !== undefined && b.seriesOccurrenceOffset !== undefined

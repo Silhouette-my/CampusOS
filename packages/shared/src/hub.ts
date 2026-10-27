@@ -1,0 +1,50 @@
+import type { LearningAssignmentRecord } from "./pluginCapabilities";
+
+export type HubWorkState = "not_started" | "in_progress" | "done" | "archived";
+export type HubSubmissionStatus = "unknown" | "not_submitted" | "submitted" | "returned" | "accepted";
+export type HubSubmissionEvidence = {
+  kind: "user_claimed" | "source_observed";
+  status: HubSubmissionStatus;
+  rawStatus: string | null;
+  observedAt: string;
+  sourceUrl?: string;
+};
+export type HubSourceSubmissionEvidence = Omit<HubSubmissionEvidence, "kind"> & { kind: "source_observed" };
+export type HubUserSubmissionClaim = Omit<HubSubmissionEvidence, "kind"> & { kind: "user_claimed" };
+export type HubItem = {
+  id: string;
+  source: { connector: string; scope: string; sourceId: string };
+  assignment: { title: string; courseName: string; dueAt: string | null; activityType?: "homework" | "quiz" | "classroom"; startAt?: string | null; upstreamUpdatedAt?: string | null; sourceUrl?: string; description?: string | null; attachments?: string[] };
+  workState: HubWorkState;
+  submissionEvidence: HubSourceSubmissionEvidence | null;
+  userSubmissionClaim?: HubUserSubmissionClaim;
+  sourceObservation: { observedAt: string | null; rawStatus: string | null; submissionStatus: HubSubmissionStatus };
+  reminderUntil?: string;
+  removedAt?: string;
+};
+export type HubSourceCoverage = "complete" | "partial" | "unknown";
+export type HubSourceStatus = "ok" | "cached" | "failed" | "unknown";
+export type HubSourceState = { connector: string; scope: string; attemptedAt: string; lastSuccessAt: string | null; coverage: HubSourceCoverage; gapDetected: boolean; status: HubSourceStatus; warnings: string[] };
+export type CampusHubStateV1 = { version: 1; accountId: string; revision: number; items: HubItem[]; links: HubLink[]; sources: HubSourceState[]; changeJournal: HubJournalEntry[] };
+export type HubLink = { leftId: string; rightId: string; confirmedAt: string };
+export type HubSyncInput = {
+  accountId: string;
+  connector: string;
+  scope: string;
+  coverage: HubSourceCoverage;
+  successful: boolean;
+  attemptedAt: string;
+  observedAt: string;
+  sourceStatus: HubSourceStatus;
+  fromCache?: boolean;
+  gapDetected?: boolean;
+  removalSemantics?: boolean;
+  warnings?: string[];
+  assignments: LearningAssignmentRecord[];
+  sourceUrls?: Record<string, string>;
+};
+export type HubChangeKind = "added" | "title_changed" | "due_changed" | "submission_changed" | "removed";
+export type HubChange = { itemId: string; kind: HubChangeKind; before?: string | null; after?: string | null };
+export type HubJournalEntry = HubChange & { id: string; revision: number; observedAt: string; acknowledgedAt: string | null };
+export type HubUnifiedItem = HubItem & { label: string; shouldRemind: boolean; linkedItemIds: string[]; linkedItems: HubItem[]; submissionConflict: boolean };
+export type HubProjection = { accountId: string; items: HubUnifiedItem[]; sources: HubSourceState[]; coverage: HubSourceCoverage; warnings: string[]; pendingChanges: HubJournalEntry[] };

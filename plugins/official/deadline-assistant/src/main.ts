@@ -52,15 +52,12 @@ const hasConcreteDueAt = (
  * 凌晨的 DDL 不允许跨到前一天，因此起点会被钳制在当天 00:00。
  * 这样既没有"DDL 被前移"的 offset，也不会像留空 endAt 那样被界面补成跨天事件。
  */
+const shanghaiDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit"
+});
 const clampToShanghaiDay = (isoDateTime: string): string => {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit"
-    })
-      .formatToParts(new Date(isoDateTime))
+    shanghaiDateFormatter.formatToParts(new Date(isoDateTime))
       .filter((part) => part.type !== "literal")
       .map((part) => [part.type, part.value])
   );
@@ -69,7 +66,8 @@ const clampToShanghaiDay = (isoDateTime: string): string => {
 
 const toDeadlineStart = (dueAt: string): string => {
   const oneHourEarlier = new Date(Date.parse(dueAt) - 60 * 60 * 1000).toISOString();
-  return oneHourEarlier < clampToShanghaiDay(dueAt) ? clampToShanghaiDay(dueAt) : oneHourEarlier;
+  const dayStart = clampToShanghaiDay(dueAt);
+  return Date.parse(oneHourEarlier) < Date.parse(dayStart) ? dayStart : oneHourEarlier;
 };
 
 /**

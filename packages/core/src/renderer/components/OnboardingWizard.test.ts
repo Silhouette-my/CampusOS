@@ -454,7 +454,7 @@ describe("OnboardingWizard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "安装选中插件" })
     );
-    expect(await screen.findByText("一切就绪")).toBeDefined();
+    expect(await screen.findByText("配置完成")).toBeDefined();
     expect(window.campusos!.plugins.configure).toHaveBeenCalledTimes(4);
     expect(window.campusos!.plugins.configure).toHaveBeenCalledWith({
       pluginId: "org.campusos.academic",
@@ -481,6 +481,20 @@ describe("OnboardingWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "进入 CampusOS" }));
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("campusos.onboarding.completed")).toBe("1");
+  });
+
+  it("keeps failed plugin setup visible instead of claiming every module is ready", async () => {
+    installBridge(vi.fn(async () => verifiedRecord));
+    vi.mocked(window.campusos!.credentials.academicAffairs.load).mockResolvedValue(verifiedRecord);
+    vi.mocked(window.campusos!.plugins.configure).mockRejectedValue(new Error("扩展启用失败"));
+    render(createElement(OnboardingWizard, { onComplete: vi.fn() }));
+    fireEvent.click(await screen.findByRole("button", { name: "开始同步" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认，继续" }));
+    fireEvent.click(await screen.findByRole("button", { name: "安装选中插件" }));
+    expect(await screen.findByText("配置完成")).toBeDefined();
+    expect(screen.getByText("3 项扩展尚未就绪，可在扩展面板中处理。")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("扩展启用失败");
+    expect(screen.queryByText("学业、日程、资料和 AI 助手模块可用")).toBeNull();
   });
 
   it("returns to welcome from account step", async () => {

@@ -1,19 +1,26 @@
 /*
  * shell-responsive styles.
  *
- * Ordered part of the legacy stylesheet, kept in cascade order: styles.css
- * imports the parts in rule order and a nested
- * unlayered @import inherits the caller's layer context, so the main window
- * (layer(legacy)) and the desk-calendar window (unlayered) both see exactly the order
- * these rules were written in. Keep that property when editing this file: move whole
- * rules between parts only through scripts/peel-css-module.mjs, which rebuilds the
- * ordered rule lines and verifies they are unchanged before it writes anything.
- *
  * Shell media query for the 920px breakpoint: the app shell rows, the in-flow notification centre and the main pane.
  */
 
-/* Narrow navigation can wrap or scroll as modules change. Keep notifications
- * in document flow instead of guessing the navigation's height with offsets. */
+/* Keep notifications in their own row so they cannot cover page actions. */
+@media (min-width: 921px) {
+  .app-shell { grid-template-rows: auto minmax(0, 1fr); }
+  .navigation-rail { grid-row: 1 / -1; }
+  .notification-center {
+    position: relative;
+    top: auto;
+    right: auto;
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    margin: 12px 24px 0;
+  }
+  .main-pane { grid-column: 2; grid-row: 2; padding-top: 16px; }
+}
+
+/* Narrow navigation can wrap or scroll as modules change. */
 @media (max-width: 920px) {
   .app-shell {
     grid-template-rows: auto auto minmax(0, 1fr);

@@ -71,6 +71,9 @@ export class ZjuEtaApi {
   #generation = 0;
   constructor(private readonly host: ZjuAuthRequestHost) {}
   clear(): void { this.#generation++; this.#sessions.clear(); this.#pending.clear(); }
+  #assertCurrent(generation: number): void {
+    if (generation !== this.#generation) throw new ZjuUnifiedAuthError("service-verification-failed", "账号已改变，请重新同步。");
+  }
 
   async #connect(credentials: ZjuAuthCredentials): Promise<CookieJar> {
     const generation = this.#generation;
@@ -78,9 +81,11 @@ export class ZjuEtaApi {
     // then upgrades only that fixed ticket callback to HTTPS. Unlike zdbk,
     // this exchange must not depend on undergraduate service availability.
     const cas = await this.host.authenticateCas(credentials);
+    this.#assertCurrent(generation);
     const login = new URL(ZJU_AUTH_LOGIN_URL);
     login.searchParams.set("service", SERVICE);
     const response = await this.host.request("GET", login.href, { cookie: cas.cookies.header(login.href) });
+    this.#assertCurrent(generation);
     const location = getHeader(response.headers, "location");
     if (!redirects.has(response.status) || !location) throw new ZjuUnifiedAuthError("service-verification-failed", "统一认证未签发 ETA 访问票据。", { statusCode: response.status });
     const callback = new URL(location, login);
@@ -89,11 +94,11 @@ export class ZjuEtaApi {
     }
     callback.protocol = "https:";
     const issued = await this.host.request("GET", callback.href);
+    this.#assertCurrent(generation);
     if (issued.status < 200 || issued.status >= 400 || /<form[^>]+(?:login|casLoginForm)/i.test(issued.body)) throw new ZjuUnifiedAuthError("service-verification-failed", "ETA 登录未成功。", { statusCode: issued.status });
     const cookies = new CookieJar();
     cookies.store(callback.href, getHeaderValues(issued.headers, "set-cookie"));
     if (!cookies.header(`${BASE}/student/xtgl/index/getTableKcb.zf`)) throw new ZjuUnifiedAuthError("service-verification-failed", "ETA 未签发有效的业务会话。");
-    if (generation !== this.#generation) throw new ZjuUnifiedAuthError("service-verification-failed", "账号已改变，请重新同步。");
     this.#sessions.set(credentials.username.trim(), cookies);
     return cookies;
   }
@@ -113,12 +118,13 @@ export class ZjuEtaApi {
         }
         cookies = await pending;
       }
+      this.#assertCurrent(generation);
       const url = new URL(`${BASE}/student/xtgl/index/getTableKcb.zf`);
       url.searchParams.set("xnxq", `${year}-${year + 1}-${semester}`);
       const response = await this.host.request("GET", url.href, { cookie: cookies.header(url.href) });
       if (response.status !== 200) throw new ZjuUnifiedAuthError("service-unavailable", "ETA 课表接口暂时不可用。", { statusCode: response.status });
       const sessions = parseEtaTimetable(response.body, year, semester);
-      if (generation !== this.#generation) throw new ZjuUnifiedAuthError("service-verification-failed", "账号已改变，请重新同步。");
+      this.#assertCurrent(generation);
       return sessions;
     } catch (error) {
       if (generation === this.#generation) this.#sessions.delete(username);
