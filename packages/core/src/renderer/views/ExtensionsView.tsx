@@ -6,6 +6,8 @@ import type {
 import { getSandboxedRendererExecutionIssue } from "@campusos/shared";
 import type { LoadedPlugin } from "../lib/pluginHost";
 import { PageHeader } from "../components/ui/page-header";
+import { AppIcon } from "../components/AppIcon";
+import { resolveActivityIcon } from "../lib/pluginNavigation";
 import type {
   PluginPackageInspection,
   PluginPackageRegistrySnapshot,
@@ -362,7 +364,10 @@ export const ExtensionsView = ({
               >
                 <div className="extension-summary">
                   <span className="extension-mark" aria-hidden="true">
-                    {plugin.manifest.icon.slice(0, 1)}
+                    {/* 官方模块复用侧栏图标；无法识别的第三方图标才退回首字母。 */}
+                    {resolveActivityIcon(plugin.manifest.icon) !== "extensions" || plugin.manifest.icon.trim().toLowerCase() === "extensions"
+                      ? <AppIcon name={resolveActivityIcon(plugin.manifest.icon)} size={18} />
+                      : plugin.manifest.icon.slice(0, 1)}
                   </span>
                   <div className="extension-title">
                     <strong>{plugin.manifest.displayName}</strong>

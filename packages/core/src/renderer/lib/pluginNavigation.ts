@@ -25,7 +25,7 @@ const trailingItems: ActivityNavigationItem[] = [
   { id: "settings", label: "设置", icon: "settings" }
 ];
 
-const resolveActivityIcon = (icon: string): AppIconName => {
+export const resolveActivityIcon = (icon: string): AppIconName => {
   switch (icon.trim().toLowerCase()) {
     case "calendar":
       return "calendar";

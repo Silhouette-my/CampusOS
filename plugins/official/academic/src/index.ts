@@ -9,4 +9,5 @@ export {
   summarizeAcademicGrades
 } from "./gradesModel";
 export { computeExamCountdowns } from "./examCountdown";
+export { TimetableGrid } from "./TimetableGrid";
 

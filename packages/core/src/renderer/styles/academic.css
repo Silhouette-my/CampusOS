@@ -178,3 +178,136 @@
   font-family: var(--font-display);
   font-size: 1.35rem;
 }
+
+/* Timetable week grid (plugins/official/academic/src/TimetableGrid.tsx). */
+.timetable-layout-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-muted);
+  padding: 2px;
+}
+
+.timetable-layout-switch button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 3px 10px;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.timetable-layout-switch button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(23, 33, 43, 0.08);
+}
+
+.timetable-grid {
+  display: grid;
+  grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+  grid-template-rows: 30px repeat(13, minmax(34px, auto));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.timetable-grid-corner,
+.timetable-grid-day {
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-muted);
+}
+
+.timetable-grid-day {
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.timetable-grid-day.is-today {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.timetable-grid-period {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-right: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-faint);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.timetable-grid-period strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.timetable-grid-cell {
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.timetable-grid-cell.is-today {
+  background: color-mix(in srgb, var(--accent-wash) 45%, transparent);
+}
+
+.timetable-grid-period.is-section-start,
+.timetable-grid-cell.is-section-start {
+  border-top-color: var(--line-strong);
+}
+
+.timetable-grid-block {
+  z-index: 1;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  margin: 2px;
+  overflow: hidden;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-wash);
+  padding: 5px 7px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.timetable-grid-entry {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.timetable-grid-entry strong {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.timetable-grid-entry span {
+  color: var(--ink-soft);
+  font-size: 0.6875rem;
+}
+
+.timetable-grid-block.is-search-highlight {
+  outline: 2px solid var(--accent);
+}
+
+@media (max-width: 720px) {
+  .timetable-grid {
+    grid-template-columns: 40px repeat(7, minmax(56px, 1fr));
+    overflow-x: auto;
+  }
+
+  .timetable-grid-period span {
+    display: none;
+  }
+}

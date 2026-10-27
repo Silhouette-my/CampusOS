@@ -16,6 +16,7 @@ import {
 } from "@campusos/shared";
 import { AssistantModelFields } from "./AssistantModelFields";
 import { AI_ASSISTANT_PROVIDER_OPTIONS } from "./prompt";
+import { findLikelyDuplicate } from "./duplicates";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs } from "@/components/ui/page-header";
 import { Input } from "@/components/ui/input";
@@ -263,6 +264,10 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
               const evidence = original ? [original.title, original.description, original.deadlineAt, original.startAt, original.endAt, original.durationMinutes, original.location, original.courseName].flatMap((field) => field.evidence ? [field.evidence.text] : []) : [];
               return <article className="assistant-candidate" key={item.id}>
                 <header className="assistant-candidate-heading"><div><span className="assistant-candidate-kind">{item.intent === "create" ? "新建" : item.intent === "update" ? "更新" : "取消"} · {item.kind}</span><h3>{item.title || "未命名事项"}</h3></div><span className={`assistant-confidence ${item.needsConfirmation ? "is-low" : "is-high"}`}>{item.needsConfirmation ? "需要确认" : "可确认"}</span></header>
+                {(() => {
+                  const duplicate = item.intent === "create" && item.kind === "deadline" ? findLikelyDuplicate(item, snapshot?.deadlines ?? []) : null;
+                  return duplicate ? <p className="assistant-warning" role="note">日程里已有同一天的「{duplicate.title}」，可能重复。</p> : null;
+                })()}
                 <form className="assistant-draft-form" onSubmit={(event) => { event.preventDefault(); void saveIntent(item); }}>
                   <label><span>标题</span><input value={item.title} onChange={(event) => update(item.id, "title", event.target.value)} /></label>
                   <div className="assistant-form-grid"><label><span>类型</span><select value={item.kind} onChange={(event) => update(item.id, "kind", event.target.value as EditableIntent["kind"])}><option value="deadline">截止事项</option><option value="event">固定安排</option><option value="task">任务</option><option value="reminder">提醒</option></select></label><label><span>预计耗时（分钟）</span><input type="number" min="1" value={item.durationMinutes} placeholder="未提供" onChange={(event) => update(item.id, "durationMinutes", event.target.value)} /></label></div>

@@ -19,6 +19,7 @@ import {
 } from "@campusos/shared";
 import { Component as AcademicGradesView } from "./GradesView";
 import { Component as ExamCountdownView } from "./ExamCountdownView";
+import { TimetableGrid } from "./TimetableGrid";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageTabs } from "@/components/ui/page-header";
@@ -151,6 +152,7 @@ const TimetablePanel = ({
   );
   const [termKey, setTermKey] = useState("");
   const [summerOnly, setSummerOnly] = useState(false);
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(() => !snapshot?.academicTimetable?.records.length && !academicViewCache.timetableRecords?.length);
 
@@ -364,6 +366,10 @@ const TimetablePanel = ({
             <span>只看短学期</span>
           </label>
         ) : null}
+        <div className="timetable-layout-switch" role="group" aria-label="课表显示方式">
+          <button type="button" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}>周网格</button>
+          <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}>列表</button>
+        </div>
       </div>
       {error ? (
         <p className="panel-error" role="alert">
@@ -382,6 +388,12 @@ const TimetablePanel = ({
         <p className="muted">
           {summerOnly ? "这个学期暂时没有短学期课程安排。" : "这个学期暂时没有课程安排。"}
         </p>
+      ) : layout === "grid" ? (
+        <TimetableGrid
+          sessions={visibleSessions}
+          periodTimes={calendar?.periodTimes}
+          today={((new Date().getDay() + 6) % 7) + 1}
+        />
       ) : (
         <ul className="academic-record-list">
           {mergedRows.map((row) => (

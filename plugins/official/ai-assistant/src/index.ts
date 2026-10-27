@@ -1,5 +1,6 @@
 export { AssistantView, AssistantView as Component } from "./AssistantView";
 export { manifest } from "./manifest";
+export { findLikelyDuplicate } from "./duplicates";
 export {
   AI_ASSISTANT_SCHEMA_VERSION,
   AI_ASSISTANT_PROMPT_VERSION,
