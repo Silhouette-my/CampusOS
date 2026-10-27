@@ -1,11 +1,8 @@
 /**
  * Retry classification and backoff policy for network-bound connector operations.
  *
- * Connectors should wrap their HTTP calls with this to get:
- * - Automatic retry for transient errors (timeouts, 5xx, 429)
- * - Exponential backoff with jitter
- * - No retry for fatal errors (4xx except 429, DNS failures after N attempts)
- * - Consecutive failure tracking for diagnostic purposes
+ * Uses the shared retry classifier, bounded exponential backoff with jitter,
+ * and per-attempt failure tracking. Fatal failures stop immediately.
  */
 
 import { classifyRetryError } from "@campusos/shared";
@@ -22,6 +19,7 @@ export interface RetryState {
 }
 
 export interface RetryPolicyOptions {
+  /** Maximum total attempts, including the initial call. */
   maxRetries?: number;
   baseDelayMs?: number;
   maxDelayMs?: number;

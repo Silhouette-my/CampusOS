@@ -1,3 +1,5 @@
+import { recordHubEvents } from "./hubEventStore";
+import type { CampusHubStateV1 } from "@campusos/shared";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -124,6 +126,10 @@ export interface DatabaseService {
   loadNotifications: () => NotificationRecord[];
   saveNotifications: (records: readonly NotificationRecord[], markLegacyImported?: boolean) => void;
   hasImportedLegacyNotifications: () => boolean;
+  loadHubLocalState: (accountId: string, key: string) => unknown | null;
+  saveHubLocalState: (accountId: string, key: string, value: unknown, now: string) => void;
+  loadHubJournal: (accountId: string) => unknown | null;
+  saveHubJournal: (accountId: string, journal: unknown, savedAt: string) => void;
 }
 
 const capabilityAccountKey = (accountId: string | null): string =>
@@ -140,7 +146,7 @@ export const createDatabaseService = ({
   const database = new Database(databasePath);
   migrate(database);
 
-  return {
+  const service: DatabaseService = {
     databasePath,
     get schemaVersion(): number {
       const row = database
@@ -150,6 +156,29 @@ export const createDatabaseService = ({
     },
     close: () => database.close(),
     transaction: (operation) => database.transaction(operation)(),
+    loadHubLocalState: (accountId, key) => {
+      const row = database.prepare("SELECT state_json FROM hub_local_state WHERE account_key = ? AND account_id = ? AND state_key = ?")
+        .get(capabilityAccountKey(accountId), accountId, key) as { state_json: string } | undefined;
+      return row ? JSON.parse(row.state_json) : null;
+    },
+    saveHubLocalState: (accountId, key, value, now) => {
+      database.prepare(`INSERT INTO hub_local_state (account_key, account_id, state_key, state_json, saved_at)
+        VALUES (?, ?, ?, ?, ?) ON CONFLICT(account_key, state_key) DO UPDATE SET
+        state_json = excluded.state_json, saved_at = excluded.saved_at`).run(capabilityAccountKey(accountId), accountId, key, JSON.stringify(value), now);
+    },
+    loadHubJournal: (accountId) => {
+      const row = database.prepare(
+        "SELECT journal_json FROM hub_journals WHERE account_key = ? AND account_id = ?"
+      ).get(capabilityAccountKey(accountId), accountId) as { journal_json: string } | undefined;
+      return row ? JSON.parse(row.journal_json) : null;
+    },
+    saveHubJournal: (accountId, journal, savedAt) => database.transaction(() => {
+      database.prepare(`INSERT INTO hub_journals (account_key, account_id, journal_json, saved_at)
+        VALUES (?, ?, ?, ?) ON CONFLICT(account_key) DO UPDATE SET
+        journal_json = excluded.journal_json, saved_at = excluded.saved_at`)
+        .run(capabilityAccountKey(accountId), accountId, JSON.stringify(journal), savedAt);
+      if (typeof journal === "object" && journal !== null && "changeJournal" in journal) recordHubEvents(service, accountId, journal as CampusHubStateV1, savedAt);
+    })(),
     loadNotifications: () => (database.prepare("SELECT record_json FROM notifications").all() as { record_json: string }[])
       .map((row) => JSON.parse(row.record_json) as NotificationRecord),
     hasImportedLegacyNotifications: () => (database.prepare("SELECT legacy_imported FROM notification_storage_meta WHERE singleton = 1").get() as { legacy_imported: number }).legacy_imported === 1,
@@ -523,6 +552,7 @@ export const createDatabaseService = ({
     deleteCampusFeedSource: (id) => {
       database.transaction(() => {
         database.prepare("DELETE FROM campus_feed_sources WHERE id = ?").run(id);
+        database.prepare("DELETE FROM campus_feed_details WHERE item_id IN (SELECT id FROM campus_feed_items WHERE source_id = ?)").run(id);
         database.prepare("DELETE FROM campus_feed_items WHERE source_id = ?").run(id);
         database.prepare("DELETE FROM campus_feed_refresh_state WHERE source_id = ?").run(id);
       })();
@@ -751,4 +781,5 @@ export const createDatabaseService = ({
         : null;
     }
   };
+  return service;
 };

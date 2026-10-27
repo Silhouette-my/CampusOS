@@ -11,12 +11,15 @@ files:
   - package.json
 
 extraResources:
-  - from: ../../build/icon.ico
-    to: icon.ico
-  - from: out/native/DesktopHost.exe
-    to: desktop-calendar/DesktopHost.exe
+  - from: ../../build/icon.png
+    to: icon.png
 
 win:
+  extraResources:
+    - from: ../../build/icon.ico
+      to: icon.ico
+    - from: out/native/DesktopHost.exe
+      to: desktop-calendar/DesktopHost.exe
   target:
     - target: nsis
       arch:

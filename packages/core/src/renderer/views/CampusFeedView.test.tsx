@@ -60,6 +60,22 @@ describe("campus-feed view", () => {
     expect(await view.findByText("还没有订阅信息源")).toBeTruthy();
     expect(feed.getSnapshot).toHaveBeenCalledTimes(2);
   });
+
+  it("locks AI fields during a test and uses the result flag rather than success wording", async () => {
+    const feed = bridge();
+    let finish!: (result: { ok: boolean; message: string }) => void;
+    (feed.testAiConnection as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const view = render(createElement(CampusFeedView, { ...baseProps, campusFeed: feed }));
+    fireEvent.click(await view.findByRole("tab", { name: "设置" }));
+    const key = await view.findByLabelText("API Key");
+    fireEvent.change(key, { target: { value: "synthetic-key" } });
+    fireEvent.click(view.getByRole("button", { name: "测试连接" }));
+    expect(key.closest("fieldset")?.disabled).toBe(true);
+    finish({ ok: false, message: "未成功连接" });
+    const result = await view.findByText("未成功连接");
+    expect(result.className).toContain("text-destructive");
+    expect(key.closest("fieldset")?.disabled).toBe(false);
+  });
 });
 
 describe("campus-feed subscription presentation", () => {
@@ -351,6 +367,10 @@ describe("campus-feed view (第2层 三视图与分节折叠)", () => {
     fireEvent.click(view.getByRole("button", { name: "移除 本科截止" }));
     expect(view.queryByText("本科截止")).toBeNull();
     expect(view.getByText("研究生截止")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "加入日程" }));
+    await waitFor(() => expect(feed.createScheduleTasks).toHaveBeenCalledWith([
+      { itemId: "1", title: "研究生截止", startAt: "2026-09-21T17:00:00+08:00", endAt: null, location: null, note: null, evidence: "研究生请于2026年9月21日17:00提交", type: "deadline" }
+    ]));
   });
   it("does not run feed keyboard shortcuts from controls or the AI review dialog", async () => {
     const feed = makeBridge([sourceA], [item("1", "s-a", "通知")]);
@@ -365,6 +385,41 @@ describe("campus-feed view (第2层 三视图与分节折叠)", () => {
     await view.findByRole("button", { name: "移除 截止" });
     fireEvent.keyDown(window, { key: "a" });
     expect(feed.markRead).not.toHaveBeenCalled();
+  });
+
+  it("makes a missing activity duration explicit and imports the edited Shanghai end time", async () => {
+    const feed = makeBridge([sourceA], [item("1", "s-a", "讲座通知")]);
+    const candidate = { itemId: "1", title: "晚间讲座", startAt: "2026-09-20T15:30:00Z", endAt: null, location: null, note: null, evidence: "讲座于23:30开始", type: "fixed" };
+    (feed.extractScheduleCandidates as ReturnType<typeof vi.fn>).mockResolvedValue([candidate]);
+    const view = render(createElement(CampusFeedView, { ...baseProps, campusFeed: feed }));
+    await view.findByText("讲座通知");
+    fireEvent.click(view.getByRole("button", { name: "转为日程" }));
+    expect(await view.findByText(/暂填开始后 1 小时/)).toBeTruthy();
+    const end = view.getByLabelText("晚间讲座的结束时间（北京时间）") as HTMLInputElement;
+    expect(end.value).toBe("2026-09-21T00:30");
+    fireEvent.change(end, { target: { value: "2026-09-21T01:00" } });
+    fireEvent.click(view.getByRole("button", { name: "加入日程" }));
+    await waitFor(() => expect(feed.createScheduleTasks).toHaveBeenCalledWith([{ ...candidate, endAt: "2026-09-20T17:00:00.000Z" }]));
+  });
+
+  it("requires a valid positive duration after the user clears or edits the default", async () => {
+    const feed = makeBridge([sourceA], [item("1", "s-a", "讲座通知")]);
+    (feed.extractScheduleCandidates as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { itemId: "1", title: "讲座", startAt: "2026-09-20T09:00:00+08:00", endAt: "2026-09-20T09:00:00+08:00", location: null, note: null, evidence: "09:00开始", type: "fixed" }
+    ]);
+    const view = render(createElement(CampusFeedView, { ...baseProps, campusFeed: feed }));
+    await view.findByText("讲座通知");
+    fireEvent.click(view.getByRole("button", { name: "转为日程" }));
+    const end = await view.findByLabelText("讲座的结束时间（北京时间）");
+    const confirm = view.getByRole("button", { name: "加入日程" }) as HTMLButtonElement;
+    for (const value of ["", "2026-09-20T09:00", "2026-09-20T08:00"]) {
+      fireEvent.change(end, { target: { value } });
+      expect(confirm.disabled).toBe(true);
+      fireEvent.click(confirm);
+    }
+    expect(feed.createScheduleTasks).not.toHaveBeenCalled();
+    fireEvent.change(end, { target: { value: "2026-09-20T10:30" } });
+    expect(confirm.disabled).toBe(false);
   });
 
   it("defaults to feed view with onboarding banner without full page takeover when onboarding is pending", async () => {

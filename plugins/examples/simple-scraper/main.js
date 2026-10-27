@@ -1,10 +1,9 @@
 /**
- * simple-scraper — connector 型 headless 插件示例
+ * simple-scraper — 尚未接入的 connector 型 headless 设计示例
  *
- * 这段代码在 QuickJS/WASM 沙箱中运行，无 Node、无网络全局。
- * 实际数据抓取由主进程代理执行（通过权限模型白名单域名）。
- * 这里演示的是数据处理逻辑：消费主进程注入的 capabilities，
- * 转换后通过 JSON 边界返回。
+ * 当前策略禁止第三方后台连接器；宿主也尚未接入此 capabilities 输入。
+ * 这里只演示对显式传入数据的同步转换，不会抓取、定时运行或发布能力。
+ * 可安装的 renderer 示例见相邻 hello-world 目录。
  */
 
 /**

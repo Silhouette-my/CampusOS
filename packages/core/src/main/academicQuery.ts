@@ -65,7 +65,7 @@ export const classifyAcademicIntentByRules = (text: string): "academic-query" | 
 const isDataRecord = <T>(record: CapabilityRecord<T> | undefined): record is CapabilityRecord<T> & { data: T } =>
   record !== undefined && record.data !== null;
 
-/** 按已验证学号选择记录：优先 accountId === studentId，其次 accountId === null，再取最新 data。 */
+/** 只选择已验证账号或共享记录；各自取最新 data，不回退到其他账号的缓存。 */
 const selectAccountRecord = <T>(
   records: readonly CapabilityRecord<T>[],
   studentId: string | null
@@ -74,8 +74,10 @@ const selectAccountRecord = <T>(
   if (withData.length === 0) return null;
   const exact = withData.filter((record) => studentId !== null && record.accountId === studentId);
   const pool = exact.length > 0 ? exact : withData.filter((record) => record.accountId === null);
-  const candidates = pool.length > 0 ? pool : withData;
-  return [...candidates].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null;
+  return pool.reduce<(CapabilityRecord<T> & { data: T }) | null>(
+    (latest, record) => latest === null || record.updatedAt.localeCompare(latest.updatedAt) > 0 ? record : latest,
+    null
+  );
 };
 
 const projectSessions = (timetable: AcademicTimetableData | undefined): unknown[] => {
@@ -142,9 +144,10 @@ export interface AcademicQueryContextResult {
 
 export const buildAcademicQueryContext = async (
   reader: AcademicQueryDataReader,
-  now: () => Date
+  now: () => Date,
+  verifiedStudentId?: string
 ): Promise<AcademicQueryContextResult> => {
-  const studentId = await reader.loadVerifiedStudentId();
+  const studentId = verifiedStudentId ?? await reader.loadVerifiedStudentId();
   const [timetableRecords, gradesRecords, examsRecords, eventsRecords] = await Promise.all([
     reader.readCapability<AcademicTimetableData>("academic.timetable@1"),
     reader.readCapability<AcademicGradesData>("academic.grades@1"),

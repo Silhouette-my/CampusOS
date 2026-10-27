@@ -1,7 +1,6 @@
 /**
- * 通用 job 注册表（dsh-jobs 式抽象）：
- * branded id（`<kind>-N` 顺序号）、状态生命周期、并发调度、进度与取消信号。
- * 下载队列（DownloadEngine）与未来的导出/同步任务共用此注册表。
+ * 下载队列使用的 job 注册表：`<kind>-N` 顺序 ID、状态生命周期、
+ * 并发调度、进度与取消信号。
  */
 
 export type JobStatus =
@@ -13,7 +12,7 @@ export type JobStatus =
   | "canceled";
 
 export interface JobRecord<TMetadata = unknown> {
-  /** branded id：`${kind}-${seq}`。 */
+  /** Sequential id: `${kind}-${seq}`. */
   id: string;
   kind: string;
   status: JobStatus;
@@ -49,6 +48,9 @@ interface ScheduledJob {
   controller: AbortController;
   /** 运行代际：resume 后旧 run 的收尾不得覆盖新 run 的状态。 */
   runGeneration: number;
+  /** An aborted run can still be releasing its file handles. */
+  executing: boolean;
+  executionComplete: Promise<void> | null;
 }
 
 const DEFAULT_MAX_CONCURRENT = 3;
@@ -125,7 +127,9 @@ export class JobRegistry {
       record: record as JobRecord,
       task: task as JobTask,
       controller: new AbortController(),
-      runGeneration: 0
+      runGeneration: 0,
+      executing: false,
+      executionComplete: null
     });
     this.onChanged?.();
     this.drain();
@@ -174,13 +178,14 @@ export class JobRegistry {
     if (!scheduled) return false;
     scheduled.controller.abort();
     if (
+      scheduled.record.status === "running" ||
       scheduled.record.status === "queued" ||
       scheduled.record.status === "paused" ||
       scheduled.record.status === "failed"
     ) {
       scheduled.record.status = "canceled";
       scheduled.record.updatedAt = new Date().toISOString();
-      this.jobs.delete(id);
+      if (!scheduled.executing) this.jobs.delete(id);
       this.onChanged?.();
       this.onFinalize?.({ ...scheduled.record });
       return true;
@@ -211,6 +216,11 @@ export class JobRegistry {
     }
   }
 
+  /** Wait only for this job's current run to release its resources. */
+  async waitForJob(id: string): Promise<void> {
+    await this.jobs.get(id)?.executionComplete;
+  }
+
   private kindRunningCount(kind: string): number {
     return [...this.jobs.values()].filter(
       (scheduled) =>
@@ -222,7 +232,7 @@ export class JobRegistry {
   private drain(): void {
     while (true) {
       const candidate = [...this.jobs.values()].find((scheduled) => {
-        if (scheduled.record.status !== "queued") return false;
+        if (scheduled.record.status !== "queued" || scheduled.executing) return false;
         const kindLimit = this.perKindConcurrency[scheduled.record.kind];
         if (kindLimit !== undefined && this.kindRunningCount(scheduled.record.kind) >= kindLimit) {
           return false;
@@ -232,14 +242,21 @@ export class JobRegistry {
       if (!candidate || this.running >= this.maxConcurrent) return;
 
       candidate.record.status = "running";
+      candidate.executing = true;
       candidate.record.updatedAt = new Date().toISOString();
       this.running += 1;
+      let complete!: () => void;
+      candidate.executionComplete = new Promise<void>(resolve => { complete = resolve; });
       this.onChanged?.();
       void this.runOne(candidate.record.id)
         .catch(() => undefined)
         .finally(() => {
           // 先减并发计数再 drain：被取代的旧 run 收尾后必须释放并尝试下一波。
+          candidate.executing = false;
+          candidate.executionComplete = null;
+          if (candidate.record.status === "canceled") this.jobs.delete(candidate.record.id);
           this.running -= 1;
+          complete();
           this.drain();
         });
     }
@@ -261,7 +278,7 @@ export class JobRegistry {
       }
     } catch (error) {
       // 被 resume 取代的旧 run 不得覆盖新 run 的状态。
-      if (scheduled.runGeneration === generation && record.status !== "paused") {
+      if (scheduled.runGeneration === generation && record.status !== "paused" && record.status !== "canceled") {
         record.status = "failed";
         record.failureMessage =
           error instanceof Error ? error.message : "job 执行失败。";

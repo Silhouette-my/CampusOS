@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "zdbk": [
+    {
+      "outcome": "success",
+      "attemptedAt": "2026-10-14T09:00:00.000Z",
+      "observedAt": "2026-10-14T09:00:00.000Z",
+      "applications": [
+        { "applicationId": "synthetic-application-1", "title": "合成办事事项", "rawStatus": "已提交", "status": "submitted" }
+      ]
+    },
+    {
+      "outcome": "success",
+      "attemptedAt": "2026-10-14T10:00:00.000Z",
+      "observedAt": "2026-10-14T10:00:00.000Z",
+      "applications": [
+        { "applicationId": "synthetic-application-1", "title": "合成办事事项", "rawStatus": "审核中", "status": "processing" }
+      ]
+    },
+    {
+      "outcome": "success",
+      "attemptedAt": "2026-10-14T10:30:00.000Z",
+      "observedAt": "2026-10-14T10:30:00.000Z",
+      "applications": [
+        { "applicationId": "synthetic-application-1", "title": "合成办事事项", "rawStatus": "审核中", "status": "processing" }
+      ]
+    },
+    {
+      "outcome": "failed",
+      "attemptedAt": "2026-10-14T11:00:00.000Z",
+      "observedAt": "2026-10-14T11:00:00.000Z",
+      "applications": [],
+      "failureCode": "FIXTURE_PAGE_UNAVAILABLE"
+    }
+  ],
+  "pta": [
+    {
+      "outcome": "success",
+      "attemptedAt": "2026-10-14T09:10:00.000Z",
+      "observedAt": "2026-10-14T09:10:00.000Z",
+      "assignments": [
+        {
+          "sourceId": "synthetic-problem-set-1",
+          "title": "合成习题集",
+          "courseName": "合成课程",
+          "dueAt": null,
+          "submissionStatus": "unknown",
+          "rawSubmissionStatus": "等待评分",
+          "rawScore": "--"
+        }
+      ]
+    },
+    {
+      "outcome": "success",
+      "attemptedAt": "2026-10-14T10:10:00.000Z",
+      "observedAt": "2026-10-14T10:10:00.000Z",
+      "assignments": [
+        {
+          "sourceId": "synthetic-problem-set-1",
+          "title": "合成习题集",
+          "courseName": "合成课程",
+          "dueAt": null,
+          "submissionStatus": "unknown",
+          "rawSubmissionStatus": "等待评分",
+          "rawScore": "--"
+        }
+      ]
+    },
+    {
+      "outcome": "failed",
+      "attemptedAt": "2026-10-14T11:10:00.000Z",
+      "observedAt": "2026-10-14T11:10:00.000Z",
+      "assignments": [],
+      "failureCode": "FIXTURE_PAGE_UNAVAILABLE"
+    }
+  ]
+}

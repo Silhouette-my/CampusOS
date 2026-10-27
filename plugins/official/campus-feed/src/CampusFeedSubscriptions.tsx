@@ -11,8 +11,8 @@ export const CampusFeedSubscriptions = ({ snapshot, feed, onPreferences }: { sna
   const [discover, setDiscover] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const subscribedIds = new Set(snapshot.sources.map(source => source.id));
-  const sources = discover ? (snapshot.catalog ?? []).filter(source => !subscribedIds.has(source.id)) : snapshot.sources;
+  const subscriptions = new Map(snapshot.sources.map(source => [source.id, source]));
+  const sources = discover ? (snapshot.catalog ?? []).filter(source => !subscriptions.has(source.id)) : snapshot.sources;
   const visible = sources.filter((source) => `${source.name} ${source.college ?? ""} ${source.tags.join(" ")} ${source.topics?.join(" ") ?? ""}`.toLowerCase().includes(query.toLowerCase()));
   const act = async (id: string, action: () => Promise<unknown>): Promise<void> => {
     if (busy) return; setBusy(id); setError(null);
@@ -24,7 +24,7 @@ export const CampusFeedSubscriptions = ({ snapshot, feed, onPreferences }: { sna
     <label className="campus-feed-search"><Search size={16} aria-hidden="true" /><Input aria-label="搜索信息源" placeholder="按学院或兴趣查找来源" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     {error && <p role="alert" className="campus-feed-error">{error}</p>}
     <CampusFeedSourceGroups sources={visible} expanded={!discover || Boolean(query.trim())} renderSource={(source) => {
-      const subscription = snapshot.sources.find((entry) => entry.id === source.id);
+      const subscription = subscriptions.get(source.id);
       return <article className="campus-feed-source-row" key={source.id}>
         <div><h3>{source.site?.column ?? source.name}</h3>{source.site && <p>{source.tags.join(" · ")}</p>}</div>
         <div className="campus-feed-source-controls">

@@ -14,8 +14,6 @@ import {
   parsePluginConfigurationInput
 } from "./ipcSchemas";
 
-const SCHEDULE_PLUGIN_ID = "org.campusos.schedule";
-
 const isInspectionToken = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
@@ -59,10 +57,6 @@ export const registerPluginRuntimeHandlers = (): void => {
       }
     }
   };
-  const applyDesktopCapabilityState = async (snapshot: PluginRuntimeSnapshot): Promise<void> => {
-    const schedule = snapshot.plugins.find((plugin) => plugin.id === SCHEDULE_PLUGIN_ID);
-    void schedule;
-  };
   let initialCacheServed = false;
 
   registerTrustedIpcHandler("campusos:plugins:load", async () => {
@@ -70,16 +64,13 @@ export const registerPluginRuntimeHandlers = (): void => {
       initialCacheServed = true;
       const cached = await runtime.loadCached();
       if (cached) {
-        void runtime.load().then(async (snapshot) => {
-          await applyDesktopCapabilityState(snapshot);
+        void runtime.load().then((snapshot) => {
           notifyRuntimeChanged(snapshot);
         }, () => undefined);
-        await applyDesktopCapabilityState(cached);
         return cached;
       }
     }
     const snapshot = await runtime.load();
-    await applyDesktopCapabilityState(snapshot);
     return snapshot;
   });
 
@@ -92,7 +83,6 @@ export const registerPluginRuntimeHandlers = (): void => {
       }
 
       const snapshot = await runtime.configure(parsed);
-      await applyDesktopCapabilityState(snapshot);
       return snapshot;
     }
   );

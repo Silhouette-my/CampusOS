@@ -14,7 +14,8 @@ import { registerTrustedIpcHandler } from "./trustedIpc";
 import { getOfficialDatabaseService } from "./officialDatabaseService";
 import {
   hydrateCampusWorkspace,
-  rescheduleCampusWorkspaceReminders
+  rescheduleCampusWorkspaceReminders,
+  updateHubWorkFromCalendarCompletion
 } from "./campusWorkspaceStore";
 import { readReminderSettingsRecord } from "./reminderSettingsStore";
 import { loadCalendarEventPersonalizations, saveCalendarEventPersonalization } from "./deskCalendarStateStore";
@@ -282,6 +283,7 @@ export const registerScheduleHandlers = (options?: { onChanged?: () => void | Pr
   });
   registerTrustedIpcHandler("campusos:schedule:personalization:save", async (eventId: string, input: { note?: string; reminderLeadMinutes?: number | null; zhiyunUrl?: string | null; completed?: boolean; completedAt?: string | null }) => {
     const result = saveCalendarEventPersonalization(eventId, input ?? {});
+    if (typeof input?.completed === "boolean") await updateHubWorkFromCalendarCompletion(eventId, input.completed);
     notifyScheduleChanged();
     await rescheduleCampusWorkspaceReminders(await readReminderSettingsRecord());
     return result;

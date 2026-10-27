@@ -16,6 +16,53 @@ afterEach(async () => {
 });
 
 describe("database service", () => {
+  it("deletes a feed source with its item details without touching another source", async () => {
+    const root = await mkdtemp(join(tmpdir(), "campusos-feed-delete-"));
+    temporaryDirectories.push(root);
+    const database = createDatabaseService({ databasePath: join(root, "test.sqlite") });
+    try {
+      for (const id of ["removed", "retained"]) {
+        const now = "2026-10-23T00:00:00Z";
+        database.saveCampusFeedSource(id, { id }, now);
+        database.upsertCampusFeedItem({ id, sourceId: id, url: `https://synthetic.example/${id}`, title: id, summary: null, publishedAt: null, contentHash: id, fetchedAt: now });
+        database.saveCampusFeedDetail(id, { contentHash: id }, now);
+        database.saveCampusFeedRefreshState(id, now);
+      }
+      database.deleteCampusFeedSource("removed");
+      expect(database.findCampusFeedItem("removed")).toBeNull();
+      expect(database.loadCampusFeedDetail("removed")).toBeNull();
+      expect(database.loadCampusFeedRefreshState("removed")).toBeNull();
+      expect(database.listCampusFeedSources()).toHaveLength(1);
+      expect(database.loadCampusFeedDetail("retained")).toEqual({ contentHash: "retained" });
+      expect(database.findCampusFeedItem("retained")).not.toBeNull();
+    } finally { database.close(); }
+  });
+
+  it("adds an account-isolated hub journal to v15 without replacing legacy tasks or capabilities", async () => {
+    const root = await mkdtemp(join(tmpdir(), "campusos-hub-migration-"));
+    temporaryDirectories.push(root);
+    const databasePath = join(root, "campusos.sqlite");
+    const before = createDatabaseService({ databasePath });
+    before.saveLocalTasks([{ id: "local-task" }], "2026-10-14T00:00:00Z");
+    before.upsertCapabilityRecord("learning.assignments@1", "learning", "account-a", { assignments: [] });
+    before.close();
+    const legacy = new Database(databasePath);
+    legacy.exec("DROP TABLE hub_journals; DELETE FROM schema_migrations WHERE version = 16;");
+    legacy.close();
+    const database = createDatabaseService({ databasePath });
+    expect(database.schemaVersion).toBe(17);
+    expect(database.loadLocalTasks()?.tasks).toEqual([{ id: "local-task" }]);
+    expect(database.readCapabilityRecords("learning.assignments@1")).toHaveLength(1);
+    database.saveHubJournal("account-a", { workState: "done" }, "2026-10-14T00:00:00Z");
+    expect(database.loadHubJournal("account-b")).toBeNull();
+    database.saveHubJournal("account-b", { workState: "in_progress" }, "2026-10-14T00:00:00Z");
+    database.close();
+    const reopened = createDatabaseService({ databasePath });
+    try {
+      expect(reopened.loadHubJournal("account-a")).toEqual({ workState: "done" });
+      expect(reopened.loadHubJournal("account-b")).toEqual({ workState: "in_progress" });
+    } finally { reopened.close(); }
+  });
   it.each([10, 14])("upgrades v%s without losing collaboration preferences or upstream notifications", async (version) => {
     const root = await mkdtemp(join(tmpdir(), "campusos-merge-migration-"));
     temporaryDirectories.push(root);
@@ -25,6 +72,7 @@ describe("database service", () => {
     initial.saveCampusFeedDetail("fixture", { contentHash: "original" }, "2026-09-06T00:00:00Z");
     initial.close();
     const old = new Database(databasePath);
+    old.exec("DROP TABLE hub_journals; DROP TABLE hub_local_state;");
     old.prepare("DELETE FROM schema_migrations WHERE version > ?").run(version);
     if (version === 10) {
       old.exec(`DROP TABLE campus_feed_refresh_state; DROP TABLE desktop_calendar_state;
@@ -37,7 +85,7 @@ describe("database service", () => {
     old.close();
     const migrated = createDatabaseService({ databasePath });
     try {
-      expect(migrated.schemaVersion).toBe(15);
+      expect(migrated.schemaVersion).toBe(17);
       if (version === 10) {
         expect(migrated.loadCampusFeedPreferences()).toEqual({ onboarding: "completed" });
         expect(migrated.loadCampusFeedDetail("fixture")).toEqual({ contentHash: "original" });
@@ -81,7 +129,7 @@ describe("database service", () => {
     });
 
     try {
-      expect(database.schemaVersion).toBe(15);
+      expect(database.schemaVersion).toBe(17);
       database.saveWorkspaceSnapshot({
         generatedAt: "2026-07-20T08:00:00.000Z",
         sources: ["fixture"]
@@ -210,7 +258,7 @@ describe("database service", () => {
 
     const database = createDatabaseService({ databasePath });
     try {
-      expect(database.schemaVersion).toBe(15);
+      expect(database.schemaVersion).toBe(17);
     } finally {
       database.close();
     }

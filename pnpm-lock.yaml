@@ -31,6 +31,8 @@ importers:
         specifier: 4.62.2
         version: 4.62.2
 
+  packages/browser-extension: {}
+
   packages/core:
     dependencies:
       '@campusos/plugin-academic':

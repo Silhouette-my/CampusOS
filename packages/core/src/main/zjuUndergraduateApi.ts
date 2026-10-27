@@ -1,10 +1,6 @@
 /*
- * Undergraduate academic-affairs family of the ZJU unified-auth client.
- *
- * Split out of zjuUnifiedAuth.ts. The bodies are the
- * originals with only mechanical renames: the session maps belong to this class and the
- * shared request/CAS helpers arrive through the injected host. The 教务处 session is a
- * cookie jar established through the CAS service callback, cached per username.
+ * Undergraduate service: establishes isolated cookie jars through CAS callbacks,
+ * single-flights per-account sessions and invalidates pending work when cleared.
  */
 import { computeRequestFingerprint } from "./requestFingerprint";
 import { UNDERGRADUATE_ACADEMIC_SERVICE_URL, UNDERGRADUATE_EXAMS_URL, UNDERGRADUATE_GRADES_URL, UNDERGRADUATE_MAJOR_GRADES_URL, UNDERGRADUATE_TIMETABLE_URL, ZJU_AUTH_LOGIN_URL, ZJU_BROWSER_USER_AGENT } from "./zjuAuthConfig";
@@ -13,17 +9,20 @@ import type { ZjuAuthCredentials, ZjuUndergraduateServiceRequest, ZjuUndergradua
 import { CookieJar, getHeader, getHeaderValues } from "./zjuAuthCookies";
 import { isRedirect, normalizeServiceCallback, validateServiceCallback, validateStatus } from "./zjuAuthParsing";
 import type { ZjuAuthRequestHost } from "./zjuAuthHost";
+import { ZjuSessionEpoch } from "./zjuAuthSession";
 
 export class ZjuUndergraduateApi {
   readonly #host: ZjuAuthRequestHost;
   readonly #sessions = new Map<string, CookieJar>();
   readonly #pendingSessions = new Map<string, Promise<CookieJar>>();
+  readonly #epoch = new ZjuSessionEpoch();
 
   constructor(host: ZjuAuthRequestHost) {
     this.#host = host;
   }
 
   clear(): void {
+    this.#epoch.invalidate();
     this.#sessions.clear();
     this.#pendingSessions.clear();
   }
@@ -39,6 +38,7 @@ export class ZjuUndergraduateApi {
   async #connect(
     casCookies: CookieJar
   ): Promise<CookieJar> {
+    const epoch = this.#epoch.capture();
     const serviceLoginUrl = new URL(ZJU_AUTH_LOGIN_URL);
     serviceLoginUrl.searchParams.set(
       "service",
@@ -47,6 +47,7 @@ export class ZjuUndergraduateApi {
     const serviceResponse = await this.#host.request("GET", serviceLoginUrl.href, {
       cookie: casCookies.header(serviceLoginUrl.href)
     });
+    this.#epoch.assertCurrent(epoch);
     const location = getHeader(serviceResponse.headers, "location");
     if (!isRedirect(serviceResponse.status) || !location) {
       throw new ZjuUnifiedAuthError(
@@ -59,6 +60,7 @@ export class ZjuUndergraduateApi {
     const callback = normalizeServiceCallback(location);
     validateServiceCallback(callback);
     const callbackResponse = await this.#host.request("GET", callback.href);
+    this.#epoch.assertCurrent(epoch);
     const serviceCookies = new CookieJar();
     serviceCookies.store(
       callback.href,
@@ -90,9 +92,12 @@ export class ZjuUndergraduateApi {
     const pending = this.#pendingSessions.get(username);
     if (pending) return pending;
 
+    const epoch = this.#epoch.capture();
     const operation = this.#host.authenticateCas(credentials).then(
       async ({ username: authenticatedUsername, cookies }) => {
+        this.#epoch.assertCurrent(epoch);
         const session = await this.#connect(cookies);
+        this.#epoch.assertCurrent(epoch);
         this.#sessions.set(authenticatedUsername, session);
         return session;
       }
@@ -111,6 +116,7 @@ export class ZjuUndergraduateApi {
     credentials: ZjuAuthCredentials,
     request: ZjuUndergraduateServiceRequest
   ): Promise<ZjuUndergraduateServiceResponse> {
+    const epoch = this.#epoch.capture();
     const timetableRequestValid =
       request.operation !== "timetable" ||
       (Number.isInteger(request.academicYearStart) &&
@@ -162,6 +168,7 @@ export class ZjuUndergraduateApi {
     // Only the first expired response can continue; every later path exits.
     for (let attempt = 0; ; attempt += 1) {
       const session = await this.#getSession(credentials);
+      this.#epoch.assertCurrent(epoch);
       const response = await this.#host.request("POST", requestUrl, {
         body: requestBody,
         cookie: session.header(requestUrl),
@@ -174,6 +181,7 @@ export class ZjuUndergraduateApi {
           "X-Requested-With": "XMLHttpRequest"
         }
       });
+      this.#epoch.assertCurrent(epoch);
       session.store(
         requestUrl,
         getHeaderValues(response.headers, "set-cookie")

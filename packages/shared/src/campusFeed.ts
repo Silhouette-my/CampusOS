@@ -90,7 +90,7 @@ export interface CampusFeedNotificationSettings {
 
 /** A normalized notice item. */
 export interface FeedItemRecord {
-  /** Stable id: hash of the canonical URL. */
+  /** Stable id derived from the canonical URL and, for source-scoped catalogs, source id. */
   id: string;
   sourceId: string;
   title: string;

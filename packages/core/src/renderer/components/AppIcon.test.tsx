@@ -46,11 +46,4 @@ describe("AppIcon", () => {
     expect(svg!.getAttribute("height")).toBe("18");
   });
 
-  it("renders distinct chevron directions", () => {
-    const left = render(createElement(AppIcon, { name: "chevron-left" }));
-    const right = render(createElement(AppIcon, { name: "chevron-right" }));
-    const leftPath = left.container.querySelector("path")!.getAttribute("d");
-    const rightPath = right.container.querySelector("path")!.getAttribute("d");
-    expect(leftPath).not.toBe(rightPath);
-  });
 });

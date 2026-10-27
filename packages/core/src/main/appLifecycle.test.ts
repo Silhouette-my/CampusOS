@@ -11,6 +11,7 @@ const electronState = vi.hoisted(() => ({
   quit: vi.fn(),
   showMessageBox: vi.fn(),
   trayImagePaths: [] as string[],
+  sessionCreatedListeners: [] as Array<(session: { webRequest: { onBeforeRequest: (listener: (details: { url: string }, callback: (result: { cancel: boolean }) => void) => void) => void } }) => void>,
   trayInstances: [] as Array<{
     setToolTip: ReturnType<typeof vi.fn>;
     setContextMenu: ReturnType<typeof vi.fn>;
@@ -26,6 +27,10 @@ const electronState = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
+    on: vi.fn((event: string, listener: (session: { webRequest: { onBeforeRequest: (listener: (details: { url: string }, callback: (result: { cancel: boolean }) => void) => void) => void } }) => void) => {
+      if (event === "session-created") electronState.sessionCreatedListeners.push(listener);
+      return {};
+    }),
     getPath: vi.fn(() => electronState.userDataPath),
     getAppPath: vi.fn(() => electronState.appPath),
     isPackaged: false,
@@ -80,6 +85,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   electronState.handlers.clear();
+  electronState.sessionCreatedListeners.length = 0;
   electronState.appPath = join(process.cwd(), "out", "main");
   electronState.trayInstances.length = 0;
   electronState.trayImagePaths.length = 0;
@@ -122,6 +128,50 @@ const createWindow = () => {
 };
 
 describe("app lifecycle", () => {
+  it("does not change operating-system login startup settings in offline fixture mode", async () => {
+    const previous = process.env.CAMPUSOS_FIXTURE_OFFLINE;
+    process.env.CAMPUSOS_FIXTURE_OFFLINE = "1";
+    try {
+      await createStorageRoot();
+      const lifecycle = await import("./appLifecycle");
+      lifecycle.registerAppLifecycleHandlers();
+
+      await handlerFor("campusos:lifecycle:load")({});
+      await handlerFor("campusos:lifecycle:save")({}, { launchAtLogin: true });
+
+      expect(electronState.loginItemSettings).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.CAMPUSOS_FIXTURE_OFFLINE;
+      else process.env.CAMPUSOS_FIXTURE_OFFLINE = previous;
+    }
+  });
+
+  it("blocks non-loopback Electron session requests in offline fixture mode", async () => {
+    const previous = process.env.CAMPUSOS_FIXTURE_OFFLINE;
+    process.env.CAMPUSOS_FIXTURE_OFFLINE = "1";
+    try {
+      const lifecycle = await import("./appLifecycle");
+      expect(lifecycle.campusIconPath).toBeTypeOf("function");
+      const registerSessionGuard = electronState.sessionCreatedListeners[0];
+      expect(registerSessionGuard).toBeTypeOf("function");
+      let requestListener: ((details: { url: string }, callback: (result: { cancel: boolean }) => void) => void) | undefined;
+      registerSessionGuard?.({ webRequest: { onBeforeRequest: (listener) => { requestListener = listener; } } });
+      const request = (url: string): { cancel: boolean } => {
+        let result = { cancel: false };
+        requestListener?.({ url }, (next) => { result = next; });
+        return result;
+      };
+
+      expect(request("http://127.0.0.1:5173/src/main.tsx")).toEqual({ cancel: false });
+      expect(request("ws://127.0.0.1:5173/")).toEqual({ cancel: false });
+      expect(request("file:///tmp/campusos-renderer/index.html")).toEqual({ cancel: true });
+      expect(request("https://courses.zju.edu.cn/")).toEqual({ cancel: true });
+      expect(request("http://192.0.2.1/")).toEqual({ cancel: true });
+    } finally {
+      if (previous === undefined) delete process.env.CAMPUSOS_FIXTURE_OFFLINE;
+      else process.env.CAMPUSOS_FIXTURE_OFFLINE = previous;
+    }
+  });
   it("notifies calendar settings on both enabling and disabling login startup", async () => {
     await createStorageRoot();
     const host = await import("./deskCalendarHost");
@@ -223,7 +273,7 @@ describe("app lifecycle", () => {
     await lifecycle.createCampusTray();
 
     expect(electronState.trayImagePaths[0]).toBe(
-      join(process.cwd(), "..", "..", "build", "icon.ico")
+      join(process.cwd(), "..", "..", "build", process.platform === "darwin" ? "icon.png" : "icon.ico")
     );
     expect(electronState.trayImagePaths[0]).not.toBe(process.execPath);
 

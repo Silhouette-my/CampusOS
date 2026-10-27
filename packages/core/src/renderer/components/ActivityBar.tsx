@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { ActivityItemId } from "@campusos/shared";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import campusIcon from "../../../../../build/icon.svg";
+import { searchHotkeyKey, type SearchHotkey } from "../lib/searchHotkey";
 
 interface ActivityBarProps {
   activeView: ActivityItemId;
@@ -12,6 +13,7 @@ interface ActivityBarProps {
   }>;
   onSelect: (id: ActivityItemId) => void;
   onSearch: () => void;
+  searchHotkey?: SearchHotkey;
   /** 侧栏底部、设置上方的附加入口（通知中心）。 */
   utility?: ReactNode;
 }
@@ -21,6 +23,7 @@ export const ActivityBar = ({
   items,
   onSelect,
   onSearch,
+  searchHotkey = "ctrl+f",
   utility
 }: ActivityBarProps): JSX.Element => {
   const primaryItems = items.filter((item) => item.id !== "settings");
@@ -51,7 +54,7 @@ export const ActivityBar = ({
       <button className="search-trigger" type="button" onClick={onSearch}>
         <AppIcon name="search" size={18} />
         <span>搜索</span>
-        <kbd>Ctrl F</kbd>
+        <kbd>Ctrl {searchHotkeyKey(searchHotkey).toUpperCase()}</kbd>
       </button>
 
       <nav className="primary-navigation" aria-label="主导航">

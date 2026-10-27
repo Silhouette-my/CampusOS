@@ -57,7 +57,7 @@ app.whenReady().then(() => {
 
   const created = shell.writeShortcutLink(shortcutPath, existsSync(shortcutPath) ? "update" : "create", {
     target,
-    args: usePackagedExecutable ? "" : repoRoot,
+    args: usePackagedExecutable ? "" : `"${join(repoRoot, "packages", "core")}"`,
     icon: iconPath,
     iconIndex: 0,
     appUserModelId: APP_ID,

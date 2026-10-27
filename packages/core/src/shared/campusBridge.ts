@@ -19,6 +19,11 @@ import type { CampusFeedBridge } from "@campusos/shared";
 import type { FeedbackBridge } from "@campusos/shared";
 import type { AnalyticsBridge } from "./analyticsBridge";
 import type { DesktopPetControlBridge } from "@campusos/shared";
+import type { HubBridge } from "./hubBridge";
+import type { HubInboxBridge } from "./hubInboxBridge";
+import type { HubToolsBridge } from "./hubToolsBridge";
+import type { HubSiteBridge } from "./hubSiteBridge";
+import type { HubAxBridge } from "./hubAxBridge";
 
 export type CampusWorkspaceHydratedFrom = "disk" | "generated" | "synced";
 
@@ -44,6 +49,11 @@ export interface CampusWorkspaceBridge {
 export interface CampusosBridge {
   shell: CampusShellInfo;
   workspace: CampusWorkspaceBridge;
+  hub?: HubBridge;
+  inbox?: HubInboxBridge;
+  hubTools?: HubToolsBridge;
+  siteCapture?: HubSiteBridge;
+  hubAx?: HubAxBridge;
   credentials: {
     academicAffairs: AcademicCredentialBridge;
   };

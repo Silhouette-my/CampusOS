@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-// 桌面日历窗口的受控桥：只暴露渲染需要的只读数据 + 窗口/贴底控制。
+// 桌面日历窗口的受控桥：仅暴露日历读取、显式事项编辑和窗口控制。
 contextBridge.exposeInMainWorld("deskCalendar", {
   platform: process.platform,
   desktopLayer: process.platform === "win32",

@@ -335,15 +335,16 @@ export const findCalendarEventRecords = (
     return record ? [record] : [];
   });
 
+const shanghaiDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
+});
+
 const formatShanghaiDate = (isoDateTime: string): string => {
   const values = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit"
-    })
-      .formatToParts(new Date(isoDateTime))
+    shanghaiDateFormatter.formatToParts(new Date(isoDateTime))
       .filter((part) => part.type !== "literal")
       .map((part) => [part.type, part.value])
   );
@@ -558,10 +559,9 @@ const toDeadline = (
 const latestTimestamp = (
   records: CapabilityRecord<CalendarEventsData>[]
 ): string =>
-  [...records]
-    .sort(
-      (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
-    )[0].updatedAt;
+  records.reduce((latest, record) =>
+    Date.parse(record.updatedAt) > Date.parse(latest.updatedAt) ? record : latest
+  ).updatedAt;
 
 const buildFeedSummary = (
   records: CapabilityRecord<CalendarEventsData>[],
@@ -671,9 +671,7 @@ export const mergeCalendarEventsIntoWorkspace = (
     const supportedKinds = new Set(
       sourceRecords.flatMap((record) => record.data.supportedKinds)
     );
-    // 降级 feed（cache/fallback/unavailable）产出空结果时不得清空已有事件。
-    // 实测 2026-09-13：课表刷新失败发布 data:null，投影产出 0 条课程事件，
-    // 整源替换把已有的 171 个课程事件全部删除，学业课表与日程同时变空。
+    // An empty degraded feed cannot authoritatively remove existing events.
     const feedIsAuthoritative = sourceRecords.every(
       (record) => record.state === "live"
     );
@@ -696,9 +694,10 @@ export const mergeCalendarEventsIntoWorkspace = (
       !feedIsAuthoritative
     ) {
       retainedDegradedSources.add(sourceId);
-      const retained = sourceStates.find((state) => state.sourceId === sourceId);
+      const retainedIndex = sourceStates.findIndex((state) => state.sourceId === sourceId);
+      const retained = sourceStates[retainedIndex];
       if (retained && !retained.retainedDegradedAt) {
-        retained.retainedDegradedAt = retained.lastSyncedAt;
+        sourceStates[retainedIndex] = { ...retained, retainedDegradedAt: retained.lastSyncedAt };
       }
       continue;
     }

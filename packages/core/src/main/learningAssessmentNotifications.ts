@@ -9,7 +9,8 @@ export async function processLearningAssessmentNotifications({ record, accountId
   refreshStartedAt: Date;
 }): Promise<number> {
   if (!enabled || !record || (record.state !== "live" && record.state !== "cache") || record.accountId !== accountId || !record.data) return 0;
-  const key = "learning-assessment-notified";
+  // Source ids can be shared across accounts; notification history must not be.
+  const key = `learning-assessment-notified:${accountId}`;
   const saved = database.loadDesktopCalendarState(key)?.value as Record<string, string> | undefined;
   const seen = Object.fromEntries(Object.entries(saved ?? {}).filter(([, stamp]) => Date.parse(stamp) > now.getTime() - 30 * 86400000));
   let count = 0;
@@ -19,7 +20,7 @@ export async function processLearningAssessmentNotifications({ record, accountId
     if (item.submissionStatus === "submitted" || seen[item.sourceId]) continue;
     if (item.dueAt && Date.parse(item.dueAt) <= now.getTime()) continue;
     if (item.activityType === "quiz" && (!item.startAt || Date.parse(item.startAt) > now.getTime())) continue;
-    await notify({ id: `assessment:${item.sourceId}`, kind: "assignment", source: "schedule", sourceId: "learning-platform",
+    await notify({ id: `assessment:${accountId}:${item.sourceId}`, kind: "assignment", source: "schedule", sourceId: "learning-platform",
       title: item.activityType === "quiz" ? "有小测正在进行" : "有课堂互动正在进行",
       body: `${item.title} · ${item.courseName}`, entityId: item.sourceId,
       actionTarget: { viewId: "schedule" }, showDesktop: true });

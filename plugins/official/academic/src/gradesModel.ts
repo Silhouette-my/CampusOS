@@ -173,16 +173,14 @@ const repeatedCourseKey = (grade: AcademicGradeRecord): string => {
 export const selectAcademicGpaGrades = (
   grades: readonly AcademicGradeRecord[]
 ): AcademicGradeRecord[] => {
-  const groups = new Map<string, AcademicGradeRecord[]>();
+  const firstAttempts = new Map<string, AcademicGradeRecord>();
   for (const grade of grades) {
     const key = repeatedCourseKey(grade);
-    groups.set(key, [...(groups.get(key) ?? []), grade]);
+    if (!firstAttempts.has(key)) firstAttempts.set(key, grade);
   }
 
-  // The first response item is used
-  // for the academic GPA projection. Its highest-score aboard projection is a
-  // separate value and is not exposed as a CampusOS GPA setting.
-  return [...groups.values()].map((attempts) => attempts[0]);
+  // GPA uses the first response attempt, preserving response order.
+  return [...firstAttempts.values()];
 };
 
 const earnedCredit = (grade: AcademicGradeRecord): number => {

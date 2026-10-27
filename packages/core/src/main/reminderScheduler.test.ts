@@ -5,6 +5,8 @@ import type {
   CampusWorkspaceSnapshot,
   LocalTaskRecord
 } from "@campusos/shared";
+import { applyHubSync, createHubState, projectHub, setHubWorkState } from "@campusos/shared";
+import type { HubSyncInput, LearningAssignmentRecord } from "@campusos/shared";
 
 const notificationState = vi.hoisted(() => ({
   supported: true,
@@ -33,6 +35,7 @@ import {
   getReminderSchedulerState,
   scheduleWorkspaceReminders
 } from "./reminderScheduler";
+import { projectHubWorkspace } from "./hubWorkspace";
 
 const now = new Date("2026-08-05T08:00:00.000Z");
 
@@ -70,6 +73,42 @@ const snapshot = (reminders: CampusReminder[]): CampusWorkspaceSnapshot => ({
     remindersQueued: reminders.length,
     deadlinesDueSoon: 0
   }
+});
+
+const hubAssignment = (patch: Partial<LearningAssignmentRecord> = {}): LearningAssignmentRecord => ({
+  sourceId: "assignment-1", title: "课程报告", courseName: "软件工程",
+  dueAt: new Date(now.getTime() + 5 * 24 * 60 * 60_000).toISOString(), ...patch
+});
+const hubSync = (patch: Partial<HubSyncInput> = {}): HubSyncInput => ({
+  accountId: "account-a", connector: "org.campusos.zju-learning", scope: "course:software", coverage: "complete",
+  successful: true, attemptedAt: now.toISOString(), observedAt: now.toISOString(), sourceStatus: "ok", removalSemantics: true,
+  assignments: [hubAssignment({ observedAt: now.toISOString() })], ...patch
+});
+const sourceBackedSnapshot = (
+  state = applyHubSync(createHubState("account-a"), hubSync()).state,
+  base = snapshot([])
+): CampusWorkspaceSnapshot => {
+  const projected = projectHubWorkspace(base, state, [15]);
+  projected.hub = projectHub(state, state.sources.some(source => source.coverage === "partial") ? "partial" : "complete", now.toISOString());
+  return projected;
+};
+const schedulerSettings = { enabled: true, leadMinutes: [15], savedAt: null, storagePath: null };
+
+describe("offline fixture reminder output", () => {
+  it("records fixture reminders without requesting a native notification", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("CAMPUSOS_FIXTURE_OFFLINE", "1");
+    notificationState.add.mockClear();
+    try {
+      scheduleWorkspaceReminders(snapshot([reminder()]), schedulerSettings, now);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(notificationState.add).toHaveBeenCalledWith(expect.objectContaining({ showDesktop: false }));
+    } finally {
+      scheduleWorkspaceReminders(null, { ...schedulerSettings, enabled: false }, now);
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
 });
 
 const localTask = (overrides: Partial<LocalTaskRecord> = {}): LocalTaskRecord => ({
@@ -403,5 +442,85 @@ describe("reminder scheduler", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     // 3h checkpoint must NOT fire
     expect(notificationState.add).not.toHaveBeenCalled();
+  });
+
+  it("keeps source-backed reminders active after local done and legacy calendar completion", () => {
+    const initial = applyHubSync(createHubState("account-a"), hubSync()).state;
+    const completed = setHubWorkState(initial, initial.items[0]!.id, "done");
+    const projected = sourceBackedSnapshot(completed);
+    const eventId = projected.calendarEvents![0]!.id;
+    personalizationState.records = {
+      [`calendar:${eventId}`]: {
+        note: "", reminderLeadMinutes: null, completed: true,
+        completedAt: new Date(now.getTime() - 60_000).toISOString(), updatedAt: now.toISOString()
+      }
+    };
+
+    expect(projected.hub?.items[0]).toMatchObject({ workState: "done", shouldRemind: true });
+    expect(scheduleWorkspaceReminders(projected, schedulerSettings, now).scheduledCount).toBeGreaterThan(0);
+  });
+
+  it("stops reminders for a current source submission and resumes them when the source returns it", () => {
+    const initial = applyHubSync(createHubState("account-a"), hubSync()).state;
+    const submitted = applyHubSync(initial, hubSync({ assignments: [hubAssignment({
+      submissionStatus: "submitted", submissionObservedAt: now.toISOString(), observedAt: now.toISOString()
+    })] })).state;
+    const submittedProjection = sourceBackedSnapshot(submitted);
+    expect(submittedProjection.hub?.items[0]?.shouldRemind).toBe(false);
+    expect(scheduleWorkspaceReminders(submittedProjection, schedulerSettings, now).scheduledCount).toBe(0);
+
+    const returnedAt = new Date(now.getTime() + 1_000).toISOString();
+    const returned = applyHubSync(submitted, hubSync({
+      observedAt: returnedAt,
+      assignments: [hubAssignment({ submissionRawStatus: "returned", submissionObservedAt: returnedAt, observedAt: returnedAt })]
+    })).state;
+    const returnedProjection = sourceBackedSnapshot(returned);
+    expect(returnedProjection.hub?.items[0]?.submissionEvidence).toMatchObject({ kind: "source_observed", status: "returned" });
+    expect(returnedProjection.hub?.items[0]?.shouldRemind).toBe(true);
+    expect(scheduleWorkspaceReminders(returnedProjection, schedulerSettings, now).scheduledCount).toBeGreaterThan(0);
+  });
+
+  it("replaces old DDL reminder timers and keeps one timer per current reminder", async () => {
+    const originalState = applyHubSync(createHubState("account-a"), hubSync()).state;
+    const originalProjection = sourceBackedSnapshot(originalState);
+    const originalScheduled = scheduleWorkspaceReminders(originalProjection, schedulerSettings, now);
+    expect(originalScheduled.scheduledCount).toBe(3);
+    expect(vi.getTimerCount()).toBe(3);
+
+    const shiftedDueAt = new Date(now.getTime() + 7 * 24 * 60 * 60_000).toISOString();
+    const shiftedState = applyHubSync(originalState, hubSync({ assignments: [hubAssignment({ dueAt: shiftedDueAt, observedAt: now.toISOString() })] })).state;
+    const shiftedProjection = sourceBackedSnapshot(shiftedState, originalProjection);
+    expect(shiftedProjection.deadlines[0]?.dueAt).toBe(shiftedDueAt);
+    const shiftedScheduled = scheduleWorkspaceReminders(shiftedProjection, schedulerSettings, now);
+    expect(shiftedScheduled.scheduledCount).toBe(3);
+    expect(shiftedScheduled.nextFireAt).not.toBe(originalScheduled.nextFireAt);
+    expect(vi.getTimerCount()).toBe(3);
+
+    await vi.advanceTimersByTimeAsync(4 * 24 * 60 * 60_000);
+    expect(notificationState.add).not.toHaveBeenCalled();
+    expect(getReminderSchedulerState().scheduledCount).toBe(3);
+  });
+
+  it("does not freshen cached source observations and repeated scheduling does not duplicate timers", () => {
+    const firstObservedAt = "2026-08-01T08:00:00.000Z";
+    const initial = applyHubSync(createHubState("account-a"), hubSync({
+      observedAt: firstObservedAt,
+      assignments: [hubAssignment({ observedAt: firstObservedAt })]
+    })).state;
+    const cachedAt = new Date(now.getTime() + 1_000).toISOString();
+    const cached = applyHubSync(initial, hubSync({
+      attemptedAt: cachedAt, observedAt: cachedAt, fromCache: true, sourceStatus: "cached",
+      assignments: [hubAssignment()]
+    })).state;
+    expect(cached.items[0]?.sourceObservation.observedAt).toBe(firstObservedAt);
+    expect(cached.sources[0]?.lastSuccessAt).toBe(firstObservedAt);
+
+    const projected = sourceBackedSnapshot(cached);
+    const firstSchedule = scheduleWorkspaceReminders(projected, schedulerSettings, now);
+    const secondSchedule = scheduleWorkspaceReminders(projected, schedulerSettings, now);
+    expect(firstSchedule.scheduledCount).toBe(3);
+    expect(secondSchedule.scheduledCount).toBe(3);
+    expect(vi.getTimerCount()).toBe(3);
+    expect(projected.hub?.sources[0]).toMatchObject({ status: "cached", lastSuccessAt: firstObservedAt });
   });
 });

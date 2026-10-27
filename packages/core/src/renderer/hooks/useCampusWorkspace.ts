@@ -1,4 +1,4 @@
-import { startTransition, useMemo, useState } from "react";
+import { startTransition, useMemo, useRef, useState } from "react";
 import type { CampusWorkspaceSnapshot } from "@campusos/shared";
 import type { CampusWorkspaceHydratedFrom } from "../../shared/campusBridge";
 import {
@@ -29,6 +29,9 @@ export const useCampusWorkspace = (): CampusWorkspaceState => {
     useState<CampusWorkspaceHydratedFrom | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [storagePath, setStoragePath] = useState<string | null>(null);
+  // Bootstrap, explicit sync and workspace broadcasts can overlap. Only the
+  // latest requested workspace may publish state, errors or loading completion.
+  const workspaceRequest = useRef(0);
 
   return useMemo(
     () => ({
@@ -40,9 +43,11 @@ export const useCampusWorkspace = (): CampusWorkspaceState => {
       savedAt,
       storagePath,
       load: async () => {
+        const request = ++workspaceRequest.current;
         setLoading(true);
         try {
           const nextRecord = await hydrateCampusWorkspaceRecord();
+          if (request !== workspaceRequest.current) return;
 
           startTransition(() => {
             setSnapshot(nextRecord.snapshot);
@@ -53,19 +58,22 @@ export const useCampusWorkspace = (): CampusWorkspaceState => {
             setError(null);
           });
         } catch (nextError) {
+          if (request !== workspaceRequest.current) return;
           setError(
             nextError instanceof Error
               ? nextError.message
               : "工作区加载失败。"
           );
         } finally {
-          setLoading(false);
+          if (request === workspaceRequest.current) setLoading(false);
         }
       },
       sync: async () => {
+        const request = ++workspaceRequest.current;
         setLoading(true);
         try {
           const nextRecord = await syncCampusWorkspaceRecord();
+          if (request !== workspaceRequest.current) return;
 
           startTransition(() => {
             setSnapshot(nextRecord.snapshot);
@@ -76,14 +84,14 @@ export const useCampusWorkspace = (): CampusWorkspaceState => {
             setError(null);
           });
         } catch (nextError) {
-          setError(
+          if (request === workspaceRequest.current) setError(
             nextError instanceof Error
               ? nextError.message
               : "工作区刷新失败。"
           );
           throw nextError;
         } finally {
-          setLoading(false);
+          if (request === workspaceRequest.current) setLoading(false);
         }
       },
       refreshDownloads: async () => {

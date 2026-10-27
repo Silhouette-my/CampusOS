@@ -40,6 +40,63 @@ contextBridge.exposeInMainWorld("campusos", {
       return () => ipcRenderer.removeListener(channel, handler);
     }
   },
+  hub: {
+    load: () => ipcRenderer.invoke("campusos:hub:load"),
+    mutate: (action: unknown) => ipcRenderer.invoke("campusos:hub:mutate", action),
+    openSource: (itemId: string) => ipcRenderer.invoke("campusos:hub:open-source", itemId),
+    verify: async () => { await ipcRenderer.invoke("campusos:workspace:sync"); }
+  },
+  inbox: {
+    todoHub: {
+      load: () => ipcRenderer.invoke("campusos:todohub:load"),
+      configure: (input: unknown) => ipcRenderer.invoke("campusos:todohub:configure", input),
+      preview: (input: unknown) => ipcRenderer.invoke("campusos:todohub:preview", input),
+      importSelected: (input: unknown) => ipcRenderer.invoke("campusos:todohub:import-selected", input),
+      disconnect: (input: unknown) => ipcRenderer.invoke("campusos:todohub:disconnect", input)
+    },
+    pending: () => ipcRenderer.invoke("campusos:inbox:pending"),
+    reviewPending: (input: unknown) => ipcRenderer.invoke("campusos:inbox:review-pending", input),
+    discardPending: (input: unknown) => ipcRenderer.invoke("campusos:inbox:discard-pending", input),
+    onPendingChanged: (listener: () => void) => {
+      const channel = "campusos:inbox:pending-changed";
+      const handler = () => listener();
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
+    load: () => ipcRenderer.invoke("campusos:inbox:load"),
+    preview: (input: unknown) => ipcRenderer.invoke("campusos:inbox:preview", input),
+    mutate: (input: unknown) => ipcRenderer.invoke("campusos:inbox:mutate", input),
+    schedule: (input: unknown) => ipcRenderer.invoke("campusos:inbox:schedule", input),
+    adoptCandidate: (input: unknown) => ipcRenderer.invoke("campusos:inbox:adopt-candidate", input),
+    importFile: () => ipcRenderer.invoke("campusos:inbox:import-file"),
+    cachedNews: () => ipcRenderer.invoke("campusos:inbox:cached-news")
+  },
+  hubAx: {
+    status: () => ipcRenderer.invoke("campusos:ax:status"),
+    probeCurrent: (input: unknown) => ipcRenderer.invoke("campusos:ax:probe-current", input),
+    captureSelection: (input: unknown) => ipcRenderer.invoke("campusos:ax:capture-selection", input)
+  },
+  siteCapture: {
+    pending: () => ipcRenderer.invoke("campusos:site:pending"),
+    review: (input: unknown) => ipcRenderer.invoke("campusos:site:review", input),
+    confirm: (input: unknown) => ipcRenderer.invoke("campusos:site:confirm", input),
+    discard: (input: unknown) => ipcRenderer.invoke("campusos:site:discard", input),
+    saved: (input: unknown) => ipcRenderer.invoke("campusos:site:saved", input),
+    onChanged: (listener: () => void) => {
+      const channel = "campusos:site:changed";
+      const handler = () => listener();
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    }
+  },
+  hubTools: {
+    status: () => ipcRenderer.invoke("campusos:hub-tools:status"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("campusos:hub-tools:set-enabled", enabled),
+    exportCalendar: (itemIds: string[]) => ipcRenderer.invoke("campusos:hub-tools:export-calendar", itemIds),
+    grant: (input: unknown) => ipcRenderer.invoke("campusos:hub-tools:grant", input),
+    revoke: (clientId: string) => ipcRenderer.invoke("campusos:hub-tools:revoke", clientId),
+    operation: (operation: string, args: unknown) => ipcRenderer.invoke("campusos:hub-tools:operation", { operation, args })
+  },
   credentials: {
     academicAffairs: {
       load: () => ipcRenderer.invoke("campusos:credentials:academic-affairs:load"),

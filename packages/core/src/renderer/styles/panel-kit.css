@@ -1,14 +1,6 @@
 /*
  * panel-kit styles.
  *
- * Ordered part of the legacy stylesheet, kept in cascade order: styles.css
- * imports the parts in rule order and a nested
- * unlayered @import inherits the caller's layer context, so the main window
- * (layer(legacy)) and the desk-calendar window (unlayered) both see exactly the order
- * these rules were written in. Keep that property when editing this file: move whole
- * rules between parts only through scripts/peel-css-module.mjs, which rebuilds the
- * ordered rule lines and verifies they are unchanged before it writes anything.
- *
  * Shared plugin panel kit: module tabs, page header, panel card, data list and row, badge, meta line and muted/page copy.
  */
 
@@ -73,6 +65,50 @@
 .meta-line {
   color: var(--ink-faint);
   font-size: 0.76rem;
+}
+
+.hub-panel {
+  grid-column: 1 / -1;
+}
+
+.hub-panel input:not([type="checkbox"]),
+.hub-panel textarea,
+.hub-panel select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-deep);
+  color: var(--ink);
+  padding: 8px 10px;
+  max-width: 100%;
+}
+
+.hub-panel input:not([type="checkbox"]),
+.hub-panel textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.hub-panel textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+.hub-panel .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 540px;
+}
+
+.hub-panel .data-row > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hub-panel .meta-line {
+  white-space: pre-wrap;
 }
 
 .badge {

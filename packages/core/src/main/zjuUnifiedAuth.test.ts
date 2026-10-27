@@ -120,6 +120,55 @@ const UNDERGRADUATE_ACADEMIC_SERVICE_URL_FOR_TEST =
   "https://zdbk.zju.edu.cn/jwglxt/xtgl/login_ssologin.html";
 
 describe("ZjuUnifiedAuthClient", () => {
+  it("does not retry an old SSO failure after another pending service is invalidated", async () => {
+    const routed = createAuthenticatedUndergraduateTransport();
+    let release!: () => void;
+    let started!: () => void;
+    let passwordSubmissions = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const profileStarted = new Promise<void>(resolve => { started = resolve; });
+    const transport: ZjuAuthTransport = async request => {
+      const target = new URL(request.url);
+      if (request.method === "POST" && target.pathname === "/cas/login") passwordSubmissions++;
+      if (target.hostname === "courses.zju.edu.cn" && target.pathname === "/user/index") return response(401, "expired SSO");
+      const result = await routed.transport(request);
+      if (target.pathname === "/dekt/student/home/getMyInfo") {
+        started();
+        await gate;
+      }
+      return result;
+    };
+    const client = createZjuUnifiedAuthClient({ transport });
+    const login = client.authenticate({ username: "3240100001", password: "synthetic-password", program: "undergraduate" });
+    await profileStarted;
+    client.clearServiceSessions();
+    release();
+    await expect(login).rejects.toThrow("账号连接已变更");
+    expect(passwordSubmissions).toBe(1);
+  });
+
+  it("does not commit a completed multi-service login after sessions were cleared", async () => {
+    const routed = createAuthenticatedUndergraduateTransport();
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const profileStarted = new Promise<void>(resolve => { started = resolve; });
+    const transport: ZjuAuthTransport = async request => {
+      const result = await routed.transport(request);
+      if (new URL(request.url).pathname === "/dekt/student/home/getMyInfo") {
+        started();
+        await gate;
+      }
+      return result;
+    };
+    const client = createZjuUnifiedAuthClient({ transport });
+    const login = client.authenticate({ username: "3240100001", password: "synthetic-password", program: "undergraduate" });
+    await profileStarted;
+    client.clearServiceSessions();
+    release();
+    await expect(login).rejects.toThrow("账号连接已变更");
+  });
+
   it("rejects non-HTTPS requests in the native transport", async () => {
     const transport = createNodeHttpsZjuAuthTransport();
 

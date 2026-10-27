@@ -2,6 +2,34 @@ import { describe, expect, it } from "vitest";
 import { createJobRegistry } from "./jobRegistry";
 
 describe("JobRegistry（通用 job 注册表）", () => {
+  it("waits for an aborted run to finish before resuming the same job with spare global capacity", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let attempts = 0;
+    let active = 0;
+    let peak = 0;
+    const registry = createJobRegistry({ maxConcurrent: 2 });
+    const job = registry.enqueue("download", {
+      metadata: {},
+      run: async () => {
+        attempts++;
+        active++;
+        peak = Math.max(peak, active);
+        try { if (attempts === 1) await gate; }
+        finally { active--; }
+      }
+    });
+    expect(registry.pause(job.id)).toBe(true);
+    expect(registry.resume(job.id)).toBe(true);
+    const attemptsBeforeCleanup = attempts;
+    release();
+    await registry.waitForIdle();
+    expect(attemptsBeforeCleanup).toBe(1);
+    expect(attempts).toBe(2);
+    expect(peak).toBe(1);
+    expect(registry.getJob(job.id)?.status).toBe("completed");
+  });
+
   it("生成 branded id `<kind>-N` 顺序号", () => {
     const registry = createJobRegistry({ maxConcurrent: 1 });
     const first = registry.enqueue("download", {

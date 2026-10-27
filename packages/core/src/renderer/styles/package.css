@@ -1,14 +1,6 @@
 /*
  * package styles.
  *
- * Ordered part of the legacy stylesheet, kept in cascade order: styles.css
- * imports the parts in rule order and a nested
- * unlayered @import inherits the caller's layer context, so the main window
- * (layer(legacy)) and the desk-calendar window (unlayered) both see exactly the order
- * these rules were written in. Keep that property when editing this file: move whole
- * rules between parts only through scripts/peel-css-module.mjs, which rebuilds the
- * ordered rule lines and verifies they are unchanged before it writes anything.
- *
  * Package review and install UI, plus the campusmod sandbox frame that directly follows it.
  */
 

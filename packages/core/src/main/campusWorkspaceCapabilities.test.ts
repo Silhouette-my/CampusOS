@@ -167,6 +167,18 @@ const learningEventsRecord: CapabilityRecord<CalendarEventsData> = {
 };
 
 describe("workspace capability integration", () => {
+  it("retains events from an empty degraded feed without mutating the previous snapshot", () => {
+    const initial = mergeCalendarEventsIntoWorkspace(createSnapshot(), [learningEventsRecord], [15]);
+    const originalState = structuredClone(initial.sourceStates);
+    const result = mergeCalendarEventsIntoWorkspace(initial, [{
+      ...learningEventsRecord, state: "cache", data: { ...learningEventsData, events: [] }
+    }], [15]);
+    expect(initial.sourceStates).toEqual(originalState);
+    expect(result.calendarEvents).toEqual(initial.calendarEvents);
+    expect(result.sourceStates.find(source => source.sourceId === "learning-platform")?.retainedDegradedAt)
+      .toBe(learningEventsRecord.updatedAt);
+  });
+
   it("backfills an old snapshot from the current account timetable cache without accepting an empty refresh", () => {
     const oldSnapshot = createLiveWorkspaceSnapshot({
       generatedAt: "2026-09-17T04:00:00.000Z",

@@ -207,19 +207,22 @@ export const SettingsView = ({
   const runUpdateAction = async (): Promise<void> => {
     const bridge = window.campusos?.updates;
     if (!bridge) return;
-    if (updateStatus.state === "available") {
-      setUpdateStatus(await bridge.download());
-      return;
+    try {
+      if (updateStatus.state === "available") {
+        setUpdateStatus(await bridge.download());
+      } else if (updateStatus.state === "downloading") {
+        setUpdateStatus(await bridge.cancelDownload());
+      } else if (updateStatus.state === "ready") {
+        await bridge.install();
+      } else {
+        setUpdateStatus(await bridge.check());
+      }
+    } catch (error) {
+      setUpdateStatus({
+        state: "error",
+        error: error instanceof Error ? error.message : "更新操作失败，请稍后重试。"
+      });
     }
-    if (updateStatus.state === "downloading") {
-      setUpdateStatus(await bridge.cancelDownload());
-      return;
-    }
-    if (updateStatus.state === "ready") {
-      await bridge.install();
-      return;
-    }
-    setUpdateStatus(await bridge.check());
   };
 
   const updateAction = (() => {

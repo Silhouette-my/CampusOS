@@ -23,6 +23,9 @@ function decodePng(buffer) {
       height = data.readUInt32BE(4);
       bitDepth = data[8];
       colorType = data[9];
+      if (data[10] !== 0 || data[11] !== 0 || data[12] !== 0) {
+        throw new Error("unsupported PNG compression, filter method or interlacing");
+      }
     } else if (type === "IDAT") {
       idat.push(data);
     } else if (type === "IEND") {
@@ -37,6 +40,7 @@ function decodePng(buffer) {
   }
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
+  if (raw.length !== height * (stride + 1)) throw new Error("invalid PNG scanline length");
   const out = Buffer.alloc(width * height * channels);
   const paeth = (a, b, c) => {
     const p = a + b - c;
@@ -47,6 +51,7 @@ function decodePng(buffer) {
   };
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new Error(`unsupported PNG row filter: ${filter}`);
     const rowStart = y * (stride + 1) + 1;
     const outStart = y * stride;
     const prevStart = (y - 1) * stride;
@@ -69,6 +74,7 @@ function decodePng(buffer) {
 const pixel = (png, x, y) => {
   const i = (y * png.width + x) * png.channels;
   const r = png.data[i];
+  if (png.channels === 1) return { r, g: r, b: r, a: 255 };
   const g = png.data[i + 1];
   const b = png.data[i + 2];
   const a = png.channels === 4 ? png.data[i + 3] : 255;

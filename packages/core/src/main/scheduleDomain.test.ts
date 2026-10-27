@@ -205,7 +205,7 @@ describe("schedule domain", () => {
     const result = createIcalContent(
       { ...snapshot(), calendarEvents: [calendarEvent()] },
       [],
-      { academicYearStart: 2026, termLabel: "2026-2027 ç§‹å†¬" },
+      { academicYearStart: 2026, termLabel: "2026-2027 秋冬" },
       now
     );
     expect(result.eventCount).toBe(1);

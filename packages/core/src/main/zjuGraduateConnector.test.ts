@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createGraduateTimetableQueries,
+  buildGraduateCourseCatalog,
   createZjuGraduateConnector,
   parseGraduateExamsResponse,
   parseGraduateGradesResponse,
@@ -94,6 +95,18 @@ const gradesBody = JSON.stringify({
 });
 
 describe("zju graduate connector", () => {
+  it("keeps distinct week, teacher, period-span and half scopes in the course catalog", () => {
+    const base = { sourceId: "first", courseName: "Course", teacher: "Teacher", location: "Room", dayOfWeek: 1, periods: [1],
+      firstHalf: true, secondHalf: false, weekPattern: "all" as const, confirmed: true, weeks: [1, 2] };
+    const sessions = [base, { ...base, sourceId: "weeks", weeks: [3, 4] }, { ...base, sourceId: "teacher", teacher: "Other" },
+      { ...base, sourceId: "longer", periods: [1, 2, 3] },
+      { ...base, sourceId: "second-half", periods: [2], firstHalf: false, secondHalf: true }];
+    const original = structuredClone(sessions);
+    const catalog = buildGraduateCourseCatalog({ terms: [{ academicYearStart: 2026, season: "1|秋", state: "live", sessions }], exams: [], grades: [] });
+    expect(catalog.courses[0].sessions).toEqual(sessions);
+    expect(sessions).toEqual(original);
+  });
+
   it("uses four request terms and treats response terms 15/16 as full-semester flags", () => {
     const queries = createGraduateTimetableQueries(new Date("2026-09-04T00:00:00Z"));
     expect(queries.filter((query) => query.academicYearStart === 2026).map((query) => query.term)).toEqual([13, 14, 11, 12]);

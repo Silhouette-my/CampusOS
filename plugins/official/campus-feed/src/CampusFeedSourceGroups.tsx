@@ -11,7 +11,9 @@ export const CampusFeedSourceGroups = ({ sources, renderSource, expanded = false
   const groups = new Map<string, FeedSourceDescriptor[]>();
   for (const source of sources) {
     const key = source.site ? `site:${source.site.id}` : source.id;
-    groups.set(key, [...(groups.get(key) ?? []), source]);
+    const group = groups.get(key);
+    if (group) group.push(source);
+    else groups.set(key, [source]);
   }
   return <>{[...groups].map(([key, entries]) => entries[0].site
     ? <details className="campus-feed-site" key={key} open={expanded}>

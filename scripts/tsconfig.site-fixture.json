@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": ["node"],
+    "typeRoots": ["../packages/core/node_modules/@types"]
+  },
+  "include": [
+    "campus-site-fixture.ts",
+    "../packages/shared/src/siteSnapshotEngine.ts",
+    "../packages/shared/src/hub.ts",
+    "../packages/shared/src/hubEngine.ts",
+    "../packages/shared/src/pluginCapabilities.ts"
+  ]
+}

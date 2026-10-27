@@ -9,11 +9,13 @@ import type {
   AcademicTimetableTermData,
   AcademicTimetableSeason,
   AcademicTimetableSession,
+  AcademicTimetableSessionContext,
   CapabilityPublication,
   CampusPermission,
   PluginCapability,
   PluginCapabilityBinding
 } from "@campusos/shared";
+import { mergeAcademicTimetableSessions } from "@campusos/shared";
 import { manifest } from "./manifest";
 
 type GraduateTerm = 11 | 12 | 13 | 14;
@@ -384,6 +386,7 @@ export const buildGraduateCourseCatalog = ({
   grades: readonly AcademicGradeRecord[];
 }): AcademicCourseCatalogData => {
   const byKey = new Map<string, AcademicCourseRecord>();
+  const sessionsByCourse = new Map<string, AcademicTimetableSessionContext[]>();
   const sourceToKey = new Map<string, string>();
   for (const grade of grades) {
     const key = `${grade.academicYearStart ?? "unknown"}:${grade.termNumber ?? "unknown"}:${grade.courseName}`;
@@ -426,37 +429,15 @@ export const buildGraduateCourseCatalog = ({
         sessions: []
       };
       if (!existing.teachers.includes(session.teacher)) existing.teachers.push(session.teacher);
-      const firstPeriod = session.periods[0];
-      const duplicate = existing.sessions.find((candidate) =>
-        candidate.dayOfWeek === session.dayOfWeek &&
-        candidate.weekPattern === session.weekPattern &&
-        candidate.location === session.location &&
-        candidate.periods.includes(firstPeriod)
-      );
-      if (duplicate) {
-        duplicate.firstHalf ||= session.firstHalf;
-        duplicate.secondHalf ||= session.secondHalf;
-      } else {
-        const adjacent = existing.sessions.find((candidate) =>
-          candidate.dayOfWeek === session.dayOfWeek &&
-          candidate.weekPattern === session.weekPattern &&
-          candidate.location === session.location &&
-          candidate.periods.at(-1)! + 1 === firstPeriod
-        );
-        if (adjacent) {
-          adjacent.periods.push(...session.periods);
-          adjacent.firstHalf ||= session.firstHalf;
-          adjacent.secondHalf ||= session.secondHalf;
-        } else {
-          existing.sessions.push({
-            ...session,
-            periods: [...session.periods],
-            ...(session.weeks ? { weeks: [...session.weeks] } : {})
-          });
-        }
-      }
+      const sessions = sessionsByCourse.get(key) ?? [];
+      sessions.push({ providerId: manifest.id, academicYearStart: term.academicYearStart,
+        semesterNumber: termNumber, session });
+      sessionsByCourse.set(key, sessions);
       byKey.set(key, existing);
     }
+  }
+  for (const [key, sessions] of sessionsByCourse) {
+    byKey.get(key)!.sessions = mergeAcademicTimetableSessions(sessions).map(entry => entry.session);
   }
   for (const exam of exams) {
     const existingKey = sourceToKey.get(exam.courseId) ??

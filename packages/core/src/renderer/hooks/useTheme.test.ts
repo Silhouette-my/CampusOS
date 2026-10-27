@@ -51,6 +51,16 @@ describe("applyTheme", () => {
 });
 
 describe("useTheme", () => {
+  it("retains the saved theme when the settings view is remounted", () => {
+    const first = renderHook(() => useTheme());
+    act(() => first.result.current.setTheme("high-contrast"));
+    first.unmount();
+    const second = renderHook(() => useTheme());
+    expect(second.result.current.theme).toBe("high-contrast");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("high-contrast");
+    second.unmount();
+  });
+
   it("subscribes to system color-scheme changes while in system mode", () => {
     const listeners: Array<() => void> = [];
     const addEventListener = vi.fn((_: string, listener: () => void) => { listeners.push(listener); });

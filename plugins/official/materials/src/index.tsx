@@ -6,6 +6,7 @@ import type {
   CampusWorkspaceSnapshot,
   PluginComponentProps
 } from "@campusos/shared";
+import { academicSemesterKeyFromLabel } from "@campusos/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageHeader, PageTabs } from "@/components/ui/page-header";
@@ -51,7 +52,8 @@ const normalizeSemester = (semester: string): { key: string; label: string } => 
     .replaceAll("—", "-")
     .replace(/\s+/g, "");
   const academicYear = /(20\d{2})-(20\d{2})/.exec(normalized);
-  const shortTerm = /短学期|短|小学期/.test(normalized);
+  const standaloneTerm = normalized.replace(/含(?:小)?短学期|含小学期/g, "");
+  const shortTerm = /(?:^|[^含])(?:短学期|短|小学期)/.test(standaloneTerm);
   const season = /秋|冬/.test(normalized)
     ? { number: 1, label: "秋冬学期" }
     : /春|夏/.test(normalized)
@@ -138,18 +140,10 @@ const toDownloadRequest = (material: CampusMaterialRecord): CampusDownloadReques
   semester: material.semester
 });
 
-const findMaterialDownload = (
-  material: CampusMaterialRecord,
-  downloads: readonly CampusDownloadTask[]
-): CampusDownloadTask | null =>
-  downloads.find(
-    (download) =>
-      download.title === material.title &&
-      download.courseName === material.courseName &&
-      download.sourceId === material.sourceId &&
-      download.semester === material.semester &&
-      download.sourceUrl === material.downloadUrl
-  ) ?? null;
+const downloadIdentity = (
+  item: Pick<CampusDownloadTask, "title" | "courseName" | "sourceId" | "semester">,
+  url: string | undefined
+): string => JSON.stringify([item.title, item.courseName, item.sourceId, item.semester, url]);
 
 export const Component = ({
   downloads,
@@ -169,8 +163,7 @@ export const Component = ({
   const [completionSound, setCompletionSound] = useState(true);
   const [downloadDirectory, setDownloadDirectory] = useState("");
 
-  // 下载队列按"入队时间"倒序：越新加入的排越靠上。旧数据可能没有 createdAt，
-  // 回退用 id/次序。
+  // 按入队时间倒序；缺少时间或时间相同时保留原队列顺序。
   const orderedDownloads = useMemo(() => {
     const list = snapshot?.downloads ?? [];
     return [...list].sort((a, b) => {
@@ -181,10 +174,34 @@ export const Component = ({
     });
   }, [snapshot]);
 
+  const downloadsByIdentity = useMemo(() => {
+    const index = new Map<string, CampusDownloadTask>();
+    for (const download of snapshot?.downloads ?? []) {
+      const key = downloadIdentity(download, download.sourceUrl);
+      if (!index.has(key)) index.set(key, download);
+    }
+    return index;
+  }, [snapshot?.downloads]);
+
   const semesterGroups = useMemo(
     () => (snapshot ? buildMaterialSemesterGroups(snapshot) : []),
     [snapshot]
   );
+  const currentSemester = snapshot
+    ? (() => {
+        const normalized = normalizeSemester(snapshot.term.label);
+        return {
+          ...normalized,
+          key: academicSemesterKeyFromLabel(snapshot.term.label) ?? normalized.key
+        };
+      })()
+    : null;
+  const semesterOptions = currentSemester
+    ? [
+        ...semesterGroups.filter((semester) => semester.key === currentSemester.key),
+        ...semesterGroups.filter((semester) => semester.key !== currentSemester.key)
+      ]
+    : semesterGroups;
 
   useEffect(() => {
     void downloads?.getPreferences?.().then((preferences) => {
@@ -192,11 +209,11 @@ export const Component = ({
       setDownloadDirectory(preferences.downloadDirectory);
     }).catch(() => undefined);
   }, [downloads]);
-  const selectedSemesterKey = semesterGroups.some(
+  const selectedSemesterKey = semesterOptions.some(
     (semester) => semester.key === semesterKey
   )
     ? semesterKey
-    : semesterGroups[0]?.key ?? "";
+    : currentSemester?.key ?? semesterOptions[0]?.key ?? "";
   const selectedSemester =
     semesterGroups.find((semester) => semester.key === selectedSemesterKey) ?? null;
   const filteredCourses = (selectedSemester?.courses ?? []).filter((course) =>
@@ -207,6 +224,11 @@ export const Component = ({
     : filteredCourses[0]?.key ?? "";
   const selectedCourse =
     filteredCourses.find((course) => course.key === selectedCourseKey) ?? null;
+  const courseEmptyTitle = query.trim()
+    ? "没有匹配的课程"
+    : selectedSemesterKey === currentSemester?.key
+      ? "本学期暂无资料"
+      : "该学期暂无资料";
   const selectableMaterials =
     selectedCourse?.materials.filter((material) => material.downloadUrl) ?? [];
   const selectedMaterials = selectableMaterials.filter((material) =>
@@ -413,12 +435,12 @@ export const Component = ({
 
       {section === "library" ? (
         semesterGroups.length === 0 ? (
-          <div className="quiet-empty-state">同步完成后，目标学期课程会显示在这里。</div>
+          <div className="quiet-empty-state">同步完成后，本学期课程资料会显示在这里。</div>
         ) : (
           <div className="materials-browser">
             <aside className="materials-course-pane" aria-label="课程目录">
               <div className="materials-course-tools">
-                {semesterGroups.length > 1 ? (
+                {semesterOptions.length > 1 || currentSemester ? (
                   <label>
                     <span>学期</span>
                     <select
@@ -429,11 +451,14 @@ export const Component = ({
                         setCourseKey("");
                       }}
                     >
-                      {semesterGroups.map((semester) => (
+                      {semesterOptions.map((semester) => (
                         <option key={semester.key} value={semester.key}>
                           {semester.label}
                         </option>
                       ))}
+                      {currentSemester && !semesterGroups.some((semester) => semester.key === currentSemester.key) ? (
+                        <option value={currentSemester.key}>{currentSemester.label} · 暂无资料</option>
+                      ) : null}
                     </select>
                   </label>
                 ) : null}
@@ -467,7 +492,7 @@ export const Component = ({
             <section className="materials-file-pane" aria-label="资料文件">
               <header className="materials-file-heading">
                 <div>
-                  <h2>{selectedCourse?.name ?? "没有匹配的课程"}</h2>
+                  <h2>{selectedCourse?.name ?? courseEmptyTitle}</h2>
                 </div>
                 {selectableMaterials.length > 0 ? (
                   <div className="materials-selection-actions">
@@ -514,10 +539,7 @@ export const Component = ({
               {selectedCourse && selectedCourse.materials.length > 0 ? (
                 <ul className="materials-file-list">
                   {selectedCourse.materials.map((material) => {
-                    const download = findMaterialDownload(
-                      material,
-                      snapshot.downloads
-                    );
+                    const download = downloadsByIdentity.get(downloadIdentity(material, material.downloadUrl));
                     return (
                       <li key={material.id} data-search-id={material.id} className="materials-file-row">
                         <input
@@ -575,7 +597,11 @@ export const Component = ({
                 </ul>
               ) : (
                 <div className="quiet-empty-state">
-                  {selectedCourse ? "这门课程暂时没有资料。" : "没有匹配的课程。"}
+                  {selectedCourse
+                    ? "这门课程暂时没有资料。"
+                    : query.trim()
+                      ? "试试更短的关键词。"
+                      : "可切换学期查看其他课程资料。"}
                 </div>
               )}
             </section>

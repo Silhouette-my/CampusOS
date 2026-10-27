@@ -6,10 +6,6 @@
  * have to stay unlayered and last to keep the cascade position they had at the end of
  * that file.
  *
- * Batch 39 moved the window chrome (root, header, month navigation, body) here from
- * styles.css, where it was the last part of the aggregator - the desk window is the only
- * consumer, and this file loads immediately after that aggregator, so the position is
- * unchanged. The rest was peeled out of styles.css in batch 7.
  */
 
 /* ===== 桌面日历（桌面日历窗口，透明贴底悬浮）=====

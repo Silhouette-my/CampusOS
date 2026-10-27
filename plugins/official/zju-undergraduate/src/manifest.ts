@@ -7,17 +7,19 @@ export const manifest: PluginManifestV2 = {
   version: "0.4.0",
   apiVersion: 2,
   kind: "connector",
-  description: "通过核心托管的教务业务会话读取本科课表、考试与成绩，不接触账号密码或 Cookie。",
+  description: "通过核心托管的会话读取本科课表、考试、成绩与素拓；课表支持 ETA 回退，不接触账号密码或 Cookie。",
   icon: "ZJU",
   permissions: [
     "data:account:academic-profile",
     "auth:service:https://zdbk.zju.edu.cn",
     "auth:service:https://sztz.zju.edu.cn",
+    "auth:service:https://eta.zju.edu.cn",
     "network:https://zdbk.zju.edu.cn",
     "network:https://sztz.zju.edu.cn",
+    "network:https://eta.zju.edu.cn",
     "storage:domain:academic"
   ],
-  sourceScope: ["浙大统一身份认证", "浙大本科教务网"],
+  sourceScope: ["浙大统一身份认证", "浙大本科教务网", "浙大素质拓展", "浙大 ETA 课表"],
   releaseStage: "ready",
   provides: [
     "academic.profile@1",

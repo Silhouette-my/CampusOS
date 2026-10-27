@@ -99,17 +99,28 @@ const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 const pad = (value: number): string => String(value).padStart(2, "0");
 
+const shanghaiDatePartsFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: SHANGHAI_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23"
+});
+const shanghaiWeekdayFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHANGHAI_TIME_ZONE,
+  weekday: "short"
+});
+const shanghaiMonthFormatter = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "long",
+  timeZone: SHANGHAI_TIME_ZONE
+});
+
 const getShanghaiDateParts = (value: Date): Record<string, string> => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: SHANGHAI_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23"
-  }).formatToParts(value);
+  const parts = shanghaiDatePartsFormatter.formatToParts(value);
   return Object.fromEntries(
     parts.filter((part) => part.type !== "literal").map((part) => [part.type, part.value])
   );
@@ -163,10 +174,7 @@ const addMonths = (value: Date, months: number): Date => {
 };
 
 const getShanghaiWeekday = (value: Date): number => {
-  const weekday = new Intl.DateTimeFormat("en-US", {
-    timeZone: SHANGHAI_TIME_ZONE,
-    weekday: "short"
-  }).format(value);
+  const weekday = shanghaiWeekdayFormatter.format(value);
   return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(weekday);
 };
 
@@ -194,7 +202,7 @@ export const getShanghaiDayNumber = (value: Date): number =>
 const weekdayLabels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 const formatMonth = (value: Date): string =>
-  new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", timeZone: SHANGHAI_TIME_ZONE }).format(value);
+  shanghaiMonthFormatter.format(value);
 
 const formatDay = (value: Date): string => {
   const parts = getShanghaiDateParts(value);
@@ -369,7 +377,9 @@ export const groupEventsByDay = (
       cursor = addDays(cursor, 1)
     ) {
       const key = dayKey(cursor);
-      result.set(key, [...(result.get(key) ?? []), event]);
+      const items = result.get(key);
+      if (items) items.push(event);
+      else result.set(key, [event]);
     }
   }
   for (const items of result.values()) {
@@ -1351,14 +1361,15 @@ export const ScheduleView = ({
               })()}
               {(() => {
                 const slotsPerHour = 60 / timeStepMinutes;
+                const selectedDateParts = getShanghaiDateParts(selectedDate);
                 const slotMinutes = Array.from({ length: 24 * slotsPerHour }, (_, index) => Math.floor(index / slotsPerHour) * 60 + (index % slotsPerHour) * timeStepMinutes);
                 return slotMinutes.map((minutesIntoDay) => {
                   const hour = Math.floor(minutesIntoDay / 60);
                   const minute = minutesIntoDay % 60;
                   const slotStart = fromShanghaiParts(
-                    Number(getShanghaiDateParts(selectedDate).year),
-                    Number(getShanghaiDateParts(selectedDate).month),
-                    Number(getShanghaiDateParts(selectedDate).day),
+                    Number(selectedDateParts.year),
+                    Number(selectedDateParts.month),
+                    Number(selectedDateParts.day),
                     hour,
                     minute
                   );

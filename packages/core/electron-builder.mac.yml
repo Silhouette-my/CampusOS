@@ -1,0 +1,30 @@
+extends: ../../electron-builder.yml
+appId: io.github.harry-linner.campusos.localtest
+productName: CampusOS Local Test
+extraMetadata:
+  name: campusos-local-test
+publish: null
+
+# Prevent electron-builder from silently switching the shared native binding.
+npmRebuild: false
+
+directories:
+  output: ../../dist/macos-local
+
+mac:
+  extraResources:
+    - from: ../../dist/ax-helper/campusos-ax-helper
+      to: helpers/campusos-ax-helper
+  category: public.app-category.education
+  icon: ../../build/icon.png
+  target:
+    - target: zip
+      arch:
+        - arm64
+    - target: dmg
+      arch:
+        - arm64
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"

@@ -1,13 +1,13 @@
 /* @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DeskCalendar from "./desk-calendar";
 
 afterEach(cleanup);
 
 const getData = vi.fn();
-const subscribe = vi.fn(() => () => undefined);
+const subscribe = vi.fn<(listener: () => void) => () => void>(() => () => undefined);
 const completeTask = vi.fn(async () => ({ ok: true }));
 const saveEvent = vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; error?: string }>>(async () => ({ ok: true }));
 const baseSettings = {
@@ -50,6 +50,55 @@ beforeEach(() => {
 });
 
 describe("desk calendar", () => {
+  it("keeps a newer refresh when an older request finishes last", async () => {
+    render(<DeskCalendar />);
+    await screen.findByText("任务A");
+    // Cursor initialization resubscribes using the actual displayed month.
+    const listener = subscribe.mock.calls.at(-1)![0];
+    const next = { today: "2026-09-03", items: [{ id: "current", title: "最新任务", kind: "task", origin: "local", startAt: "2026-09-03T09:00:00+08:00", endAt: "2026-09-03T10:00:00+08:00" }] };
+    let finish!: (value: typeof next) => void;
+    getData.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    getData.mockResolvedValueOnce(next);
+    act(() => { listener(); listener(); });
+    await screen.findByText("最新任务");
+    await act(async () => { finish({ today: "2026-09-03", items: [] }); });
+    expect(screen.getByText("最新任务")).toBeTruthy();
+  });
+
+  it.each(["rejected", "declined"] as const)("keeps upstream completion failure visible when %s", async (failure) => {
+    getData.mockResolvedValue({ today: "2026-09-03", items: [{
+      id: "calendar:exam-1", title: "期末考试", kind: "exam", origin: "upstream",
+      startAt: "2026-09-03T14:00:00+08:00", endAt: "2026-09-03T16:00:00+08:00"
+    }] });
+    if (failure === "rejected") saveEvent.mockRejectedValueOnce(new Error("状态写入失败"));
+    else saveEvent.mockResolvedValueOnce({ ok: false, error: "状态写入失败" });
+    render(<DeskCalendar />);
+    fireEvent.click(await screen.findByText("期末考试"));
+    fireEvent.click(await screen.findByRole("button", { name: "标记完成" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("状态写入失败");
+    expect(screen.getByRole("button", { name: "标记完成" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "恢复未完成" })).toBeNull();
+  });
+
+  it("advances Shanghai day and week cursors independently of the host timezone", async () => {
+    render(<DeskCalendar />);
+    await screen.findByText("2026年9月");
+    fireEvent.click(screen.getByRole("button", { name: "日" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一段" }));
+    expect(screen.getByText("2026年9月4日")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "周" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一段" }));
+    fireEvent.click(screen.getByRole("button", { name: "日" }));
+    expect(screen.getByText("2026年9月11日")).toBeTruthy();
+  });
+
+  it("creates a draft on the Shanghai date shown in the selected month cell", async () => {
+    render(<DeskCalendar />);
+    await screen.findByText("2026年9月");
+    fireEvent.doubleClick(screen.getAllByText("15")[0].closest(".dk-month-cell")!);
+    expect(await screen.findByLabelText("开始")).toHaveProperty("value", "2026-09-15T09:00");
+  });
+
   it("opens a normal editor with the actual occurrence and reminder fields from the desktop layer", async () => {
     const openPanel = vi.fn(async () => undefined);
     window.deskCalendar = { ...window.deskCalendar!, desktopLayer: true, openPanel };

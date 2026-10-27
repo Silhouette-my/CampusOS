@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { createElement } from "react";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampusDownloadTask, CampusWorkspaceSnapshot } from "@campusos/shared";
 
@@ -60,6 +60,39 @@ const completedDownload: CampusDownloadTask = {
 describe("useCampusWorkspace download updates", () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("does not replace a newer sync result with an earlier hydration reply", async () => {
+    let finishHydration!: (value: unknown) => void;
+    bridgeState.hydrate.mockImplementationOnce(() => new Promise(resolve => { finishHydration = resolve; }));
+    const next = { ...snapshot, generatedAt: "2026-08-06T00:00:00.000Z" };
+    bridgeState.sync.mockResolvedValueOnce({ snapshot: next, hydratedFrom: "synced" });
+    const { result } = renderHook(() => useCampusWorkspace());
+    let hydration!: Promise<void>;
+    act(() => { hydration = result.current.load(); });
+    await act(async () => { await result.current.sync(); });
+    await act(async () => {
+      finishHydration({ snapshot, hydratedFrom: "disk" });
+      await hydration;
+    });
+    expect(result.current.snapshot).toEqual(next);
+    expect(result.current.hydratedFrom).toBe("synced");
+  });
+
+  it("does not let a superseded hydration clear the loading state or report an old error", async () => {
+    let failHydration!: (error: Error) => void;
+    let finishSync!: (value: unknown) => void;
+    bridgeState.hydrate.mockImplementationOnce(() => new Promise((_, reject) => { failHydration = reject; }));
+    bridgeState.sync.mockImplementationOnce(() => new Promise(resolve => { finishSync = resolve; }));
+    const { result } = renderHook(() => useCampusWorkspace());
+    let hydration!: Promise<void>;
+    let sync!: Promise<void>;
+    act(() => { hydration = result.current.load(); sync = result.current.sync(); });
+    await act(async () => { failHydration(new Error("old request")); await hydration; });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBeNull();
+    await act(async () => { finishSync({ snapshot, hydratedFrom: "synced" }); await sync; });
+    expect(result.current.loading).toBe(false);
   });
 
   it("merges the latest download queue without rehydrating the stale snapshot", async () => {

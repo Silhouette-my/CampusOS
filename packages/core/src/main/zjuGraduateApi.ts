@@ -1,10 +1,6 @@
 /*
- * Graduate academic-affairs family of the ZJU unified-auth client.
- *
- * Split out of zjuUnifiedAuth.ts. The bodies are the
- * originals with only mechanical renames: the session maps belong to this class and the
- * shared request/CAS helpers arrive through the injected host. The token handshake
- * (connect, then X-Access-Token on every call) mirrors the graduate service flow.
+ * Graduate service: exchanges a CAS ticket for an account-scoped access token,
+ * single-flights session creation and invalidates pending work when cleared.
  */
 import { computeRequestFingerprint } from "./requestFingerprint";
 import { GRADUATE_ACADEMIC_SERVICE_URL, GRADUATE_EXAMS_URL, GRADUATE_GRADES_URL, GRADUATE_TIMETABLE_URL, GRADUATE_VALIDATE_LOGIN_URL, ZJU_AUTH_LOGIN_URL } from "./zjuAuthConfig";
@@ -13,17 +9,20 @@ import type { ZjuAuthCredentials, ZjuGraduateServiceRequest, ZjuGraduateServiceR
 import { CookieJar, getHeader } from "./zjuAuthCookies";
 import { isRedirect, parseJsonObject, serviceBodyIndicatesExpiredSession, validateGraduateCallback, validateStatus } from "./zjuAuthParsing";
 import type { ZjuAuthRequestHost } from "./zjuAuthHost";
+import { ZjuSessionEpoch } from "./zjuAuthSession";
 
 export class ZjuGraduateApi {
   readonly #host: ZjuAuthRequestHost;
   readonly #sessions = new Map<string, string>();
   readonly #pendingSessions = new Map<string, Promise<string>>();
+  readonly #epoch = new ZjuSessionEpoch();
 
   constructor(host: ZjuAuthRequestHost) {
     this.#host = host;
   }
 
   clear(): void {
+    this.#epoch.invalidate();
     this.#sessions.clear();
     this.#pendingSessions.clear();
   }
@@ -37,11 +36,13 @@ export class ZjuGraduateApi {
   }
 
   async #connect(casCookies: CookieJar): Promise<string> {
+    const epoch = this.#epoch.capture();
     const serviceLoginUrl = new URL(ZJU_AUTH_LOGIN_URL);
     serviceLoginUrl.searchParams.set("service", GRADUATE_ACADEMIC_SERVICE_URL);
     const serviceResponse = await this.#host.request("GET", serviceLoginUrl.href, {
       cookie: casCookies.header(serviceLoginUrl.href)
     });
+    this.#epoch.assertCurrent(epoch);
     const location = getHeader(serviceResponse.headers, "location");
     if (!isRedirect(serviceResponse.status) || !location) {
       throw new ZjuUnifiedAuthError(
@@ -60,6 +61,7 @@ export class ZjuGraduateApi {
       cookie: casCookies.header(validateUrl.href),
       headers: { Accept: "application/json, text/plain, */*" }
     });
+    this.#epoch.assertCurrent(epoch);
     validateStatus(validateResponse, "研究生院 CAS 校验接口");
     const payload = parseJsonObject(validateResponse.body);
     const result = payload && typeof payload.result === "object" &&
@@ -88,9 +90,12 @@ export class ZjuGraduateApi {
     const pending = this.#pendingSessions.get(username);
     if (pending) return pending;
 
+    const epoch = this.#epoch.capture();
     const operation = this.#host.authenticateCas(credentials).then(
       async ({ username: authenticatedUsername, cookies }) => {
+        this.#epoch.assertCurrent(epoch);
         const token = await this.#connect(cookies);
+        this.#epoch.assertCurrent(epoch);
         this.#sessions.set(authenticatedUsername, token);
         return token;
       }
@@ -109,6 +114,7 @@ export class ZjuGraduateApi {
     credentials: ZjuAuthCredentials,
     request: ZjuGraduateServiceRequest
   ): Promise<ZjuGraduateServiceResponse> {
+    const epoch = this.#epoch.capture();
     const termRequestValid = request.operation === "grades" ||
       (Number.isInteger(request.academicYearStart) &&
         request.academicYearStart >= 2000 &&
@@ -168,6 +174,7 @@ export class ZjuGraduateApi {
     // Only the first expired response can continue; every later path exits.
     for (let attempt = 0; ; attempt += 1) {
       const token = await this.#getSession(credentials);
+      this.#epoch.assertCurrent(epoch);
       const response = await this.#host.request(method, requestUrl.href, {
         body: method === "POST" ? "" : undefined,
         headers: {
@@ -175,6 +182,7 @@ export class ZjuGraduateApi {
           "X-Access-Token": token
         }
       });
+      this.#epoch.assertCurrent(epoch);
       const expired = response.status === 401 || response.status === 403 ||
         serviceBodyIndicatesExpiredSession(response.body);
       if (expired && attempt === 0) {

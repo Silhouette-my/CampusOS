@@ -59,6 +59,18 @@ describe("scanEntrySource", () => {
     );
     expect(finding?.line).toBe(3);
   });
+
+  it("保留多行注释后的行号且不将 URL 字符串当成注释", () => {
+    const source = '/* first\nsecond */\nconst url = "https://a.example.com"; fetch(url); eval("x");';
+    const findings = scanEntrySource(source);
+    expect(findings.find((item) => item.detail.includes("fetch"))?.line).toBe(3);
+    expect(findings.find((item) => item.category === "eval")?.line).toBe(3);
+  });
+
+  it("保留同一行后续 URL 字面量", () => {
+    const findings = scanEntrySource('const a = "https://a.example"; fetch("https://b.example");');
+    expect(findings.some((item) => item.detail.includes("https://b.example"))).toBe(true);
+  });
 });
 
 describe("buildCapabilityAudit", () => {

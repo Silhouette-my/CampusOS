@@ -1,10 +1,8 @@
 /**
  * Campus-feed (校园资讯) source catalog.
  *
- * Pure data: the declared sources with their list URLs, selectors and legacy
- * `enabled` flags, split out of campusFeedSources.ts in batch 17 of the
- * so that fetching logic and catalogue data have separate
- * modules. The header of campusFeedSources.ts still explains what the flags
+ * Pure data: sources with their list URLs, selectors and legacy `enabled`
+ * flags, separate from the fetching logic. campusFeedSources.ts explains what the flags
  * mean; `campusFeedCatalog.ts` overlays verification metadata on top.
  */
 import type { FeedSourceDescriptor } from "@campusos/shared";
@@ -156,7 +154,7 @@ export const DEFAULT_CAMPUS_FEED_SOURCES: readonly FeedSourceDescriptor[] = [
       timePattern: "\\d{4}-\\d{2}-\\d{2}"
     },
     intervalMinutes: 60,
-    // 开发期：本环境解析不到 bksy tzgg 条目（列表结构待校园网核对），先关闭。
+    // 保留旧版默认值用于偏好迁移；当前规则核验状态见 campusFeedCatalog。
     enabled: false
   },
   {

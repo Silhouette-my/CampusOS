@@ -12,7 +12,8 @@ const electronState = vi.hoisted(() => ({
 }));
 const databaseState = vi.hoisted(() => ({ database: null as DatabaseService | null }));
 const workspaceState = vi.hoisted(() => ({
-  snapshot: null as CampusWorkspaceSnapshot | null
+  snapshot: null as CampusWorkspaceSnapshot | null,
+  updateHubWork: vi.fn(async () => undefined)
 }));
 
 vi.mock("electron", () => ({
@@ -52,7 +53,8 @@ vi.mock("./campusWorkspaceStore", () => ({
     nextFireAt: null,
     lastScheduledAt: fixedNow.toISOString(),
     transport: "electron"
-  }))
+  })),
+  updateHubWorkFromCalendarCompletion: workspaceState.updateHubWork
 }));
 
 vi.mock("./reminderSettingsStore", () => ({
@@ -168,6 +170,8 @@ beforeEach(async () => {
   electronState.openExternal.mockReset();
   electronState.openExternal.mockResolvedValue(undefined);
   databaseState.database = createDatabaseService({ databasePath: join(root, "campusos.sqlite") });
+  workspaceState.updateHubWork.mockReset();
+  workspaceState.updateHubWork.mockResolvedValue(undefined);
   workspaceState.snapshot = snapshot;
   registerScheduleHandlers();
 });
@@ -373,5 +377,14 @@ describe("schedule IPC", () => {
       "campusos:schedule:personalizations:load"
     );
     expect(loaded["course:event-1"]).toMatchObject({ note: "Bring printed notes", reminderLeadMinutes: 45 });
+  });
+
+  it("mirrors source completion changes to local Hub work with the same id and boolean", async () => {
+    const eventId = "org.campusos.deadline-assistant:assignment-1";
+    await invoke("campusos:schedule:personalization:save", eventId, { completed: true });
+    expect(workspaceState.updateHubWork).toHaveBeenLastCalledWith(eventId, true);
+
+    await invoke("campusos:schedule:personalization:save", eventId, { completed: false });
+    expect(workspaceState.updateHubWork).toHaveBeenLastCalledWith(eventId, false);
   });
 });

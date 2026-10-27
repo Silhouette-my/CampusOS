@@ -24,5 +24,7 @@ it("notifies a running assessment once across restarts; ignores future, submitte
     database.close(); database = createDatabaseService({ databasePath });
     expect(await processLearningAssessmentNotifications({ record, accountId: "fixture", enabled: true, database, notify, now, refreshStartedAt: now })).toBe(0);
     expect(notify).toHaveBeenCalledTimes(1);
+    expect(await processLearningAssessmentNotifications({ record: { ...record, accountId: "other" }, accountId: "other", enabled: true, database, notify, now, refreshStartedAt: now })).toBe(1);
+    expect(notify.mock.calls[0]).not.toEqual(notify.mock.calls[1]);
   } finally { database.close(); await rm(root, { recursive: true, force: true }); }
 });

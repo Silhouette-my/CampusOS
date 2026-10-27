@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { createAccountProfileStore } from "../src/main/accountProfileStore";
 import { prepareFixtureWorkspace } from "./fixtureWorkspace";
 import { desktopPort, connectDesktop, calendarPanel } from "./desktopFixture";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 test("recurrence editing keeps the occurrence reminder and rejected drafts, with SQLite notification recovery", async () => {
   const profile = await mkdtemp(join(tmpdir(), "campusos-recovery-e2e-"));
@@ -15,7 +16,7 @@ test("recurrence editing keeps the occurrence reminder and rejected drafts, with
   await mkdir(join(profile, "notifications"));
   await writeFile(join(profile, "notifications/notifications.json"), JSON.stringify([legacy]));
   const port = await desktopPort();
-  const launch = () => electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", CAMPUSOS_DESKTOP_CDP_PORT: port } });
+  const launch = () => electron.launch({ args: [resolve("out/main/main.js"), `--user-data-dir=${profile}`], env: offlineFixtureEnvironment(profile, { CAMPUSOS_DESKTOP_CDP_PORT: String(port) }) });
   let app = await launch();
   try {
     const main = await app.firstWindow();
@@ -27,7 +28,7 @@ test("recurrence editing keeps the occurrence reminder and rejected drafts, with
       reminderMode: "custom", reminderAt: new Date(Date.parse(startAt) - 1_800_000).toISOString()
     }), rootStart.toISOString());
     const taskId = created.operation!.taskId!;
-    await prepareFixtureWorkspace(main);
+    await prepareFixtureWorkspace(main, { notificationEnabled: false });
     await main.getByRole("button", { name: "日程", exact: true }).click();
     await main.getByRole("button", { name: "日视图", exact: true }).click();
     await main.getByRole("button", { name: "今天", exact: true }).click();

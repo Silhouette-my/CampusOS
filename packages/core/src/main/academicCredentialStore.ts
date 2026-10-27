@@ -15,6 +15,7 @@ import {
   type StoredAcademicCredentialPayload
 } from "./academicCredentialService";
 import { registerTrustedIpcHandler } from "./trustedIpc";
+import { isSecureStorageAvailable } from "./secureStorage";
 import { createZjuUnifiedAuthClient } from "./zjuUnifiedAuth";
 import { ZjuUnifiedAuthError } from "./zjuAuthContracts";
 import type { AccountProfileStore } from "./accountProfileStore";
@@ -41,7 +42,7 @@ const createAcademicCredentialVault = (): AcademicCredentialVault => {
   return {
     storagePath,
     encrypted: true,
-    isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+    isEncryptionAvailable: isSecureStorageAvailable,
     encrypt: (password) =>
       safeStorage.encryptString(password).toString("base64"),
     decrypt: (encryptedPassword) =>

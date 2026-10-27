@@ -18,7 +18,6 @@ interface AssistantModelFieldsProps {
   onClearKey: () => void;
 }
 
-/** 与【校园资讯-设置-AI处理】一比一复刻：服务商下拉 + 模型文本框 + 接口地址 + API Key。 */
 export const AssistantModelFields = ({
   apiKey,
   autoFocusApiKey = false,

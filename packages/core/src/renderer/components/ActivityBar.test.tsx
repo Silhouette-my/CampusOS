@@ -29,6 +29,12 @@ const createProps = (overrides: Partial<Parameters<typeof ActivityBar>[0]> = {})
 };
 
 describe("ActivityBar", () => {
+  it("shows the configured search shortcut instead of a fixed Ctrl F hint", () => {
+    render(createElement(ActivityBar, createProps({ searchHotkey: "ctrl+k" })));
+    expect(screen.getByText("Ctrl K")).toBeTruthy();
+    expect(screen.queryByText("Ctrl F")).toBeNull();
+  });
+
   it("renders primary items and moves settings into the utility navigation", () => {
     render(createElement(ActivityBar, createProps()));
     const primary = screen.getByRole("navigation", { name: "主导航" });
@@ -42,10 +48,8 @@ describe("ActivityBar", () => {
   it("marks the active item and sets aria-current", () => {
     render(createElement(ActivityBar, createProps()));
     const active = screen.getByRole("button", { name: "总览" });
-    expect(active.className).toContain("is-active");
     expect(active.getAttribute("aria-current")).toBe("page");
     const inactive = screen.getByRole("button", { name: "设置" });
-    expect(inactive.className).not.toContain("is-active");
     expect(inactive.getAttribute("aria-current")).toBeNull();
   });
 

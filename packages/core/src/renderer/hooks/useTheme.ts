@@ -21,14 +21,15 @@ export const resolveThemeMode = (mode: ThemeMode): ResolvedTheme => {
   return darkMediaQuery()?.matches ? "dark" : "light";
 };
 
-let persisted: ThemeMode = "system";
-
-try {
-  const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-  if (stored && isThemeMode(stored)) persisted = stored;
-} catch {
-  // localStorage unavailable
-}
+const readTheme = (): ThemeMode => {
+  try {
+    const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
+    if (stored && isThemeMode(stored)) return stored;
+  } catch {
+    // localStorage unavailable
+  }
+  return "system";
+};
 
 export const applyTheme = (mode: ThemeMode): void => {
   document.documentElement.setAttribute(DATA_ATTR, resolveThemeMode(mode));
@@ -43,7 +44,7 @@ export const useTheme = (): {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
 } => {
-  const [theme, setThemeState] = useState<ThemeMode>(persisted);
+  const [theme, setThemeState] = useState<ThemeMode>(readTheme);
 
   useEffect(() => {
     applyTheme(theme);

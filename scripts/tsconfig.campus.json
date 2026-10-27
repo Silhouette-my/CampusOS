@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "types": [
+      "node"
+    ],
+    "typeRoots": [
+      "../packages/core/node_modules/@types"
+    ]
+  },
+  "include": [
+    "campus*.ts",
+    "../packages/shared/src/**/*.ts"
+  ]
+}

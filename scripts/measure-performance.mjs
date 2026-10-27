@@ -6,12 +6,12 @@
  *
  * Background memory is reported twice, because the Electron process model has a floor
  * that no application code can remove: the total over every Electron process, and the
- * part CampusOS owns - the difference against a blank Electron window measured with the
- * same sampling rules (scripts/electron-floor-main.cjs). The second number is the one
- * application work can actually move.
+ * difference against a blank Electron window measured with the same sampling rules
+ * (scripts/electron-floor-main.cjs). This comparison is an estimate, not an exact
+ * attribution of memory to application code.
  *
  * The measurement launches the already-built Electron output in fixture mode
- * (CAMPUSOS_E2E_FIXTURE=1) so no real account or network is touched.
+ * with the shared offline fixture environment and a fresh temporary profile per run.
  * Results are written to .tmp/performance-baseline.json (git-ignored) and
  * printed as a table.
  *
@@ -20,10 +20,13 @@
  *   pnpm measure:performance
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { offlineFixtureEnvironment } from "../packages/core/e2e/offlineFixture.ts";
 
 const requireFromCore = createRequire(
   join(dirname(fileURLToPath(import.meta.url)), "..", "packages", "core", "package.json")
@@ -55,67 +58,73 @@ const processLabel = (type) => {
   }
 };
 
-async function measure() {
+export async function measure(launcher = electron) {
   const samples = [];
   for (let round = 1; round <= 3; round++) {
-    const timings = {};
-    const t0 = performance.now();
+    const profile = await mkdtemp(join(tmpdir(), "campusos-perf-"));
+    let app;
+    try {
+      const timings = {};
+      const t0 = performance.now();
 
-    const app = await electron.launch({
-      args: [OUT_MAIN, "--user-data-dir=" + join(ROOT, ".tmp", `perf-profile-${round}`)],
-      env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1", NODE_ENV: "production" }
-    });
-    timings.launchMs = Math.round(performance.now() - t0);
+      app = await launcher.launch({
+        args: [OUT_MAIN, "--user-data-dir=" + profile],
+        env: offlineFixtureEnvironment(profile, { NODE_ENV: "production" })
+      });
+      timings.launchMs = Math.round(performance.now() - t0);
 
-    const tWin = performance.now();
-    const page = await app.firstWindow({ timeout: 20_000 });
-    timings.firstWindowMs = Math.round(performance.now() - tWin);
+      const tWin = performance.now();
+      const page = await app.firstWindow({ timeout: 20_000 });
+      timings.firstWindowMs = Math.round(performance.now() - tWin);
 
-    const tDom = performance.now();
-    await page.waitForLoadState("domcontentloaded", { timeout: 20_000 });
-    timings.domContentLoadedMs = Math.round(performance.now() - tDom);
+      const tDom = performance.now();
+      await page.waitForLoadState("domcontentloaded", { timeout: 20_000 });
+      timings.domContentLoadedMs = Math.round(performance.now() - tDom);
 
-    const tShell = performance.now();
-    await page.waitForSelector(".onboarding-shell, .app-shell", { timeout: 20_000 });
-    timings.shellRenderedMs = Math.round(performance.now() - tShell);
+      const tShell = performance.now();
+      await page.waitForSelector(".onboarding-shell, .app-shell", { timeout: 20_000 });
+      timings.shellRenderedMs = Math.round(performance.now() - tShell);
 
-    // Let the background workspace refresh and reminder scheduling settle.
-    await page.waitForTimeout(SETTLE_MS);
+      // Let the background workspace refresh and reminder scheduling settle.
+      await page.waitForTimeout(SETTLE_MS);
 
-    const metrics = await app.evaluate(({ app }) =>
-      app.getAppMetrics().map((metric) => ({
-        type: metric.type,
-        pid: metric.pid,
-        workingSetSize: metric.memory.workingSetSize
-      }))
-    );
-    const memoryByLabel = {};
-    let totalWorkingSet = 0;
-    for (const metric of metrics) {
-      const label = processLabel(metric.type);
-      memoryByLabel[label] = (memoryByLabel[label] ?? 0) + metric.workingSetSize;
-      totalWorkingSet += metric.workingSetSize;
-    }
-    await app.close();
-
-    const coldStartMs =
-      timings.launchMs + timings.firstWindowMs + timings.domContentLoadedMs +
-      timings.shellRenderedMs;
-    samples.push({
-      round,
-      coldStartMs,
-      ...timings,
-      memoryMB: {
-        ...Object.fromEntries(
-          Object.entries(memoryByLabel).map(([key, bytes]) => [
-            key,
-            Math.round(bytes / MB)
-          ])
-        ),
-        total: Math.round(totalWorkingSet / MB)
+      const metrics = await app.evaluate(({ app }) =>
+        app.getAppMetrics().map((metric) => ({
+          type: metric.type,
+          pid: metric.pid,
+          workingSetSize: metric.memory.workingSetSize
+        }))
+      );
+      const memoryByLabel = {};
+      let totalWorkingSet = 0;
+      for (const metric of metrics) {
+        const label = processLabel(metric.type);
+        memoryByLabel[label] = (memoryByLabel[label] ?? 0) + metric.workingSetSize;
+        totalWorkingSet += metric.workingSetSize;
       }
-    });
-    console.log(`round ${round}: cold start ${coldStartMs}ms, total memory ${Math.round(totalWorkingSet / MB)}MB`);
+
+      const coldStartMs =
+        timings.launchMs + timings.firstWindowMs + timings.domContentLoadedMs +
+        timings.shellRenderedMs;
+      samples.push({
+        round,
+        coldStartMs,
+        ...timings,
+        memoryMB: {
+          ...Object.fromEntries(
+            Object.entries(memoryByLabel).map(([key, bytes]) => [
+              key,
+              Math.round(bytes / MB)
+            ])
+          ),
+          total: Math.round(totalWorkingSet / MB)
+        }
+      });
+      console.log(`round ${round}: cold start ${coldStartMs}ms, total memory ${Math.round(totalWorkingSet / MB)}MB`);
+    } finally {
+      if (app) await app.close();
+      await rm(profile, { recursive: true, force: true });
+    }
   }
   return samples;
 }
@@ -124,36 +133,45 @@ async function measure() {
  * Memory of a blank Electron window, sampled exactly like the app: the floor that the
  * process model imposes before a single line of CampusOS code runs.
  */
-async function measureFloor() {
+export async function measureFloor(launcher = electron) {
   const samples = [];
   for (let round = 1; round <= 3; round++) {
-    const app = await electron.launch({ args: [FLOOR_MAIN] });
-    await app.firstWindow({ timeout: 20_000 });
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-    const metrics = await app.evaluate(({ app }) =>
-      app.getAppMetrics().map((metric) => ({
-        type: metric.type,
-        workingSetSize: metric.memory.workingSetSize
-      }))
-    );
-    const memoryByLabel = {};
-    let totalWorkingSet = 0;
-    for (const metric of metrics) {
-      const label = processLabel(metric.type);
-      memoryByLabel[label] = (memoryByLabel[label] ?? 0) + metric.workingSetSize;
-      totalWorkingSet += metric.workingSetSize;
-    }
-    await app.close();
-    samples.push({
-      round,
-      memoryMB: {
-        ...Object.fromEntries(
-          Object.entries(memoryByLabel).map(([key, bytes]) => [key, Math.round(bytes / MB)])
-        ),
-        total: Math.round(totalWorkingSet / MB)
+    const profile = await mkdtemp(join(tmpdir(), "campusos-perf-floor-"));
+    let app;
+    try {
+      app = await launcher.launch({
+        args: [FLOOR_MAIN, "--user-data-dir=" + profile],
+        env: offlineFixtureEnvironment(profile, { NODE_ENV: "production" })
+      });
+      const page = await app.firstWindow({ timeout: 20_000 });
+      await page.waitForTimeout(SETTLE_MS);
+      const metrics = await app.evaluate(({ app }) =>
+        app.getAppMetrics().map((metric) => ({
+          type: metric.type,
+          workingSetSize: metric.memory.workingSetSize
+        }))
+      );
+      const memoryByLabel = {};
+      let totalWorkingSet = 0;
+      for (const metric of metrics) {
+        const label = processLabel(metric.type);
+        memoryByLabel[label] = (memoryByLabel[label] ?? 0) + metric.workingSetSize;
+        totalWorkingSet += metric.workingSetSize;
       }
-    });
-    console.log(`floor round ${round}: blank Electron ${Math.round(totalWorkingSet / MB)}MB`);
+      samples.push({
+        round,
+        memoryMB: {
+          ...Object.fromEntries(
+            Object.entries(memoryByLabel).map(([key, bytes]) => [key, Math.round(bytes / MB)])
+          ),
+          total: Math.round(totalWorkingSet / MB)
+        }
+      });
+      console.log(`floor round ${round}: blank Electron ${Math.round(totalWorkingSet / MB)}MB`);
+    } finally {
+      if (app) await app.close();
+      await rm(profile, { recursive: true, force: true });
+    }
   }
   return samples;
 }
@@ -197,6 +215,8 @@ async function main() {
       floorSamples.reduce((sum, sample) => sum + sample.memoryMB.total, 0) / floorSamples.length
     )
   };
+  // Retain the existing output key for consumers; the value is a measured
+  // difference between processes, not an exact ownership measurement.
   averaged.ownFootprintMB = averaged.backgroundMemoryMB - averaged.electronFloorMB;
 
   mkdirSync(join(ROOT, ".tmp"), { recursive: true });
@@ -214,13 +234,13 @@ async function main() {
   );
   console.log(`  blank Electron floor (avg of ${floorSamples.length}): ${averaged.electronFloorMB}MB`);
   console.log(
-    `  CampusOS own footprint: +${averaged.ownFootprintMB}MB (NFR ≤ ${averaged.nfr.ownMemoryTargetMB}MB)`
+    `  Difference from blank Electron: ${averaged.ownFootprintMB}MB (NFR ≤ ${averaged.nfr.ownMemoryTargetMB}MB)`
   );
   console.log(`details: ${OUTPUT_FILE}`);
   console.log(`verdict: ${withinBudget ? "WITHIN NFR BUDGET" : "ABOVE NFR BUDGET"}`);
 }
 
-main().catch((error) => {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((error) => {
   console.error("measurement failed:", error);
   process.exitCode = 1;
 });

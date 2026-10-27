@@ -1,7 +1,9 @@
 import { mkdir, writeFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { app, safeStorage } from "electron";
+import { app } from "electron";
 import { registerTrustedIpcHandler } from "./trustedIpc";
+import { isSecureStorageAvailable } from "./secureStorage";
 
 /**
  * 包级运行时不变式注册表（dsh-invariants 式）：
@@ -78,14 +80,8 @@ export const registerCoreInvariants = (): void => {
     "user-data-writable",
     "critical",
     async () => {
-      const probePath = join(app.getPath("userData"), ".invariant-probe");
-      try {
-        await writeFile(probePath, "ok", "utf8");
-        await rm(probePath, { force: true });
-        return null;
-      } catch {
-        return "userData 目录不可写，应用数据无法持久化。";
-      }
+      const error = await probeWritableDirectory(app.getPath("userData"));
+      return error === null ? null : "userData 目录不可写，应用数据无法持久化。";
     }
   );
 
@@ -94,7 +90,7 @@ export const registerCoreInvariants = (): void => {
     "critical",
     () => {
       // 凭证与密钥依赖 OS 级加密；不可用时必须显式可见。
-      return app.isReady() && safeStorage.isEncryptionAvailable()
+      return app.isReady() && isSecureStorageAvailable()
         ? null
         : "系统密钥链（safeStorage）不可用，凭证无法安全保存。";
     }
@@ -141,10 +137,10 @@ export const invariantFailures = (
 export const probeWritableDirectory = async (
   directory: string
 ): Promise<string | null> => {
-  const probePath = join(directory, `.probe-${Date.now()}`);
+  const probePath = join(directory, `.probe-${randomUUID()}`);
   try {
     await mkdir(directory, { recursive: true });
-    await writeFile(probePath, "ok", "utf8");
+    await writeFile(probePath, "ok", { encoding: "utf8", flag: "wx", mode: 0o600 });
     await rm(probePath, { force: true });
     return null;
   } catch (error) {

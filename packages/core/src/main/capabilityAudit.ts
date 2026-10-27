@@ -52,26 +52,21 @@ const EVAL_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   { pattern: /\bnew\s+Function\s*\(/g, label: "new Function" }
 ];
 
-/** 轻量剥除字符串与注释，降低误报（不追求完整解析）。 */
+// Match strings before comments so https:// and /* inside literals cannot
+// consume executable code that follows them. This remains a heuristic scan.
+const literalOrCommentPattern = /"(?:\\[\s\S]|[^\\"])*"|'(?:\\[\s\S]|[^\\'])*'|`(?:\\[\s\S]|[^\\`])*`|\/\*[\s\S]*?\*\/|\/\/[^\n\r]*/g;
+
+/** 轻量剥除字符串与注释，保留行号（不追求完整解析）。 */
 const stripStringsAndComments = (source: string): string =>
-  source
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\/\/[^\n\r]*/g, " ")
-    .replace(/`(?:\\[\s\S]|[^\\`])*`/g, " ")
-    .replace(/"(?:\\[\s\S]|[^\\"])*"/g, " ")
-    .replace(/'(?:\\[\s\S]|[^\\'])*'/g, " ");
+  source.replace(literalOrCommentPattern, (match) => match.replace(/[^\n\r]/g, " "));
 
 /** 只剥注释、保留字符串：用于提取代码中真实出现的 URL 字面量（注释里的 URL 不算）。 */
 const collectCommentRanges = (
   source: string
 ): Array<{ start: number; end: number }> => {
   const ranges: Array<{ start: number; end: number }> = [];
-  for (const match of source.matchAll(/\/\*[\s\S]*?\*\//g)) {
-    ranges.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
-  }
-  // 注意：行注释匹配可能命中字符串内的 "https://"，其区间起点在 // 之前，
-  // URL 匹配起点在 "https:"（早于该区间），因此不会被误排除。
-  for (const match of source.matchAll(/\/\/[^\n\r]*/g)) {
+  for (const match of source.matchAll(literalOrCommentPattern)) {
+    if (!match[0].startsWith("//") && !match[0].startsWith("/*")) continue;
     ranges.push({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
   }
   return ranges;
@@ -98,11 +93,13 @@ const findOccurrences = (
   pattern: RegExp
 ): Array<{ line?: number }> => {
   const occurrences: Array<{ line?: number }> = [];
+  let offset = 0;
+  let line = 1;
   for (const match of source.matchAll(pattern)) {
-    const before = source.slice(0, match.index);
-    occurrences.push({
-      line: before.split("\n").length
-    });
+    for (; offset < match.index; offset += 1) {
+      if (source[offset] === "\n") line += 1;
+    }
+    occurrences.push({ line });
   }
   return occurrences;
 };

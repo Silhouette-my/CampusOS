@@ -54,7 +54,7 @@ export const SettingsDataPanel = ({
           <h2 id="data-heading">数据</h2>
         </header>
 
-        <p className="page-copy">重新同步当前数据源，并更新日历中的测试数据。</p>
+        <p className="page-copy">重新同步当前数据源，并更新日历中的课程与待办。</p>
         <div className="settings-actions">
           <Button
             type="button"

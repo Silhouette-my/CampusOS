@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachRendererGuard } from "./rendererGuard";
+import { offlineFixtureEnvironment } from "./offlineFixture";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -201,12 +202,12 @@ const closeServer = (server: Server): Promise<void> =>
 test("college and academic office subscriptions are complete, and optional interests add sources", async ({ browserName: _browserName }, testInfo) => {
   void _browserName;
   const userDataPath = await mkdtemp(join(tmpdir(), "campusos-feed-union-e2e-"));
-  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" } });
+  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: offlineFixtureEnvironment(userDataPath) });
   try {
     const page = await app.firstWindow();
     attachRendererGuard(page);
     await page.setViewportSize({ width: 1440, height: 960 });
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.getByLabel("主导航").getByRole("button", { name: "校园资讯" }).click();
     await page.getByRole("button", { name: "选择学院与兴趣" }).click();
     await expect(page.getByRole("button", { name: "教职工", exact: true })).toHaveCount(0);
@@ -246,11 +247,11 @@ test("college and academic office subscriptions are complete, and optional inter
 test("master identity alone does not select unrelated college feeds", async ({ browserName: _browserName }, testInfo) => {
   void _browserName;
   const userDataPath = await mkdtemp(join(tmpdir(), "campusos-feed-identity-e2e-"));
-  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" } });
+  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: offlineFixtureEnvironment(userDataPath) });
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1440, height: 960 });
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.getByLabel("主导航").getByRole("button", { name: "校园资讯" }).click();
     await page.getByRole("button", { name: "选择学院与兴趣" }).click();
     await page.getByRole("button", { name: "硕士生", exact: true }).click();
@@ -268,12 +269,12 @@ test("master identity alone does not select unrelated college feeds", async ({ b
 test("changing to computer science replaces stale college selections and keeps source cards concise", async ({ browserName: _browserName }, testInfo) => {
   void _browserName;
   const userDataPath = await mkdtemp(join(tmpdir(), "campusos-feed-college-e2e-"));
-  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" } });
+  const app = await electron.launch({ args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`], env: offlineFixtureEnvironment(userDataPath) });
   try {
     const page = await app.firstWindow();
     attachRendererGuard(page);
     await page.setViewportSize({ width: 1440, height: 960 });
-    await prepareFixtureWorkspace(page);
+    await prepareFixtureWorkspace(page, { notificationEnabled: false });
     await page.evaluate(async () => {
       const feed = window.campusos!.campusFeed!;
       await feed.savePreferences({ profile: { identity: "master", college: "历史学院", interests: [] }, selectedSourceIds: ["ls-tzgg", "mse-tzgg"] });
@@ -324,11 +325,7 @@ test(
         join(packageRoot, "out/main/main.js"),
         `--user-data-dir=${userDataPath}`
       ],
-      env: {
-        CAMPUSOS_DESKTOP_CDP_PORT: port,
-        ...process.env,
-        CAMPUSOS_E2E_FIXTURE: "1"
-      }
+      env: offlineFixtureEnvironment(userDataPath, { CAMPUSOS_DESKTOP_CDP_PORT: String(port) })
     });
 
     try {
@@ -336,7 +333,7 @@ test(
       page.setDefaultTimeout(15_000);
       attachRendererGuard(page);
       await page.setViewportSize({ width: 1440, height: 960 });
-      await prepareFixtureWorkspace(page);
+      await prepareFixtureWorkspace(page, { notificationEnabled: false });
 
       await page.getByLabel("主导航").getByRole("button", { name: "校园资讯" }).click();
       await page.getByRole("button", { name: "选择学院与兴趣" }).click();
@@ -468,7 +465,7 @@ test(
       expect(calendarData.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(calendarData.items).toEqual(expect.arrayContaining([
         expect.objectContaining({ title: "软件工程课程设计" }),
-        expect.objectContaining({ title: "软件工程课程设计报告" })
+        expect.objectContaining({ title: "合成实验报告 - 合成物理课程" })
       ]));
       await expect(calendarPage.getByRole("button", { name: "月", exact: true }))
         .toHaveClass("is-active");
@@ -657,7 +654,7 @@ test(
       await app.close();
       app = await electron.launch({
         args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`],
-        env: { ...process.env, CAMPUSOS_E2E_FIXTURE: "1" }
+        env: offlineFixtureEnvironment(userDataPath)
       });
       expect(app.process().pid).not.toBe(previousPid);
       const restoredPet = await waitForWindow(app, "desktop-pet.html");

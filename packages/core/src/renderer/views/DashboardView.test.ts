@@ -1,11 +1,14 @@
 /* @vitest-environment jsdom */
 
 import { createElement } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CampusCourseSession, CampusWorkspaceSnapshot } from "@campusos/shared";
 import { DashboardView } from "./DashboardView";
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const course = (
   id: string,
@@ -22,7 +25,7 @@ const course = (
 });
 
 const createUpcomingSnapshot = (): CampusWorkspaceSnapshot => ({
-  generatedAt: "2026-07-28T04:00:00.000Z",
+  generatedAt: new Date().toISOString(),
   term: {
     label: "2026-2027 秋学期",
     phase: "upcoming",
@@ -78,15 +81,27 @@ const createUpcomingSnapshot = (): CampusWorkspaceSnapshot => ({
 });
 
 describe("DashboardView", () => {
-  it("previews today's courses as 今日事项预览 regardless of term phase", () => {
+  it("projects stale snapshots using the system clock without a test-only code path", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-15T09:00:00+08:00"));
+    const snapshot = createUpcomingSnapshot();
+    snapshot.generatedAt = "2026-09-14T00:00:00.000Z";
+    snapshot.todayCourses = [snapshot.courses[0]];
+
+    render(createElement(DashboardView, { loading: false, snapshot }));
+
+    expect(screen.getByText("秋季周二课程")).toBeDefined();
+    expect(screen.queryByText("历史课程")).toBeNull();
+  });
+
+  it("rejects historical courses even in a same-day todayCourses cache", () => {
     const snapshot = createUpcomingSnapshot();
     snapshot.todayCourses = [snapshot.courses[0]];
 
     render(createElement(DashboardView, { loading: false, snapshot }));
 
-    expect(screen.getByRole("heading", { name: "今日事项预览" })).toBeDefined();
-    expect(screen.getByText("历史课程")).toBeDefined();
-    expect(screen.queryByText("历史课程")?.closest("ol")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
+    expect(screen.queryByText("历史课程")).toBeNull();
   });
 
   it("shows the empty state when there are no courses today", () => {
@@ -95,7 +110,7 @@ describe("DashboardView", () => {
       snapshot: createUpcomingSnapshot()
     }));
 
-    expect(screen.getByRole("heading", { name: "今日事项预览" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
     expect(screen.getByText("今天没有课")).toBeDefined();
   });
 
@@ -182,7 +197,7 @@ describe("DashboardView", () => {
     expect(() => {
       rerender(createElement(DashboardView, { loading: false, snapshot }));
     }).not.toThrow();
-    expect(screen.getByRole("heading", { name: "今日事项预览" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
 
     // 反过来（有值 → 空）也不得改变 hooks 顺序。
     expect(() => {
@@ -194,7 +209,7 @@ describe("DashboardView", () => {
   it("dynamically projects today courses from full course list when cached snapshot was from yesterday", () => {
     const snapshot = createUpcomingSnapshot();
     // 模拟快照来自昨天 2026-09-14，todayCourses 记录的是昨天的历史课
-    snapshot.generatedAt = "2026-09-14T20:00:00.000Z";
+    snapshot.generatedAt = "2026-09-14T00:00:00.000Z";
     snapshot.todayCourses = [snapshot.courses[0]]; // 历史旧课 2026-06-30
 
     // 显式传入当前系统时间为 2026-09-15（周二）
@@ -210,5 +225,62 @@ describe("DashboardView", () => {
     // 验证今日事项动态筛选出 9月15日的秋季周二课程，而排除了昨天的旧课
     expect(screen.getByText("秋季周二课程")).toBeDefined();
     expect(screen.queryByText("历史课程")).toBeNull();
+  });
+
+  it("bounds the preview and excludes old and distant deadlines without deleting them", () => {
+    const snapshot = createUpcomingSnapshot();
+    snapshot.deadlines = Array.from({ length: 12 }, (_, i) => ({
+      id: `due-${i}`, title: `近期作业 ${i}`, dueAt: "2026-09-16T12:00:00+08:00",
+      sourceId: "learning-platform" as const, kind: "assignment" as const, priority: "routine" as const
+    }));
+    snapshot.deadlines.push(
+      { ...snapshot.deadlines[0], id: "old", title: "上学期未交作业", dueAt: "2026-06-01T12:00:00+08:00" },
+      { ...snapshot.deadlines[0], id: "future", title: "远期考试", dueAt: "2026-12-01T12:00:00+08:00" }
+    );
+    render(createElement(DashboardView, { loading: false, snapshot, currentDate: new Date("2026-09-15T09:00:00+08:00") }));
+    expect(screen.getAllByText(/^近期作业/)).toHaveLength(6);
+    expect(screen.queryByText("上学期未交作业")).toBeNull();
+    expect(screen.queryByText("远期考试")).toBeNull();
+    expect(snapshot.deadlines).toHaveLength(14);
+    const navigate = vi.fn();
+    window.addEventListener("campusos:navigate", navigate);
+    fireEvent.click(screen.getByRole("button", { name: "查看其余 6 项及完整日程 →" }));
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ detail: "schedule" }));
+    window.removeEventListener("campusos:navigate", navigate);
+  });
+
+  it("keeps verification out of the default overview and reveals it through tabs", () => {
+    const snapshot = { ...createUpcomingSnapshot(), hub: null };
+    render(createElement(DashboardView, { loading: false, snapshot }));
+    expect(screen.queryByRole("heading", { name: "作业核验" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "作业核验" }), { button: 0, ctrlKey: false });
+    expect(screen.getByRole("heading", { name: "作业核验" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "今日课程" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "今天" }), { button: 0, ctrlKey: false });
+    expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
+  });
+
+  it("hides finished courses and completed deadlines until explicitly requested", async () => {
+    const snapshot = createUpcomingSnapshot();
+    snapshot.courses.push(course("finished", "今日已结束课程", "2026-09-15T07:00:00+08:00", "2026-09-15T08:00:00+08:00"));
+    snapshot.deadlines = [{ id: "done", title: "已完成作业", dueAt: "2026-09-15T12:00:00+08:00", sourceId: "learning-platform", kind: "assignment", priority: "routine" }];
+    const schedule = { loadPersonalizations: vi.fn().mockResolvedValue({ "deadline:done": { completed: true } }) } as unknown as NonNullable<Parameters<typeof DashboardView>[0]["schedule"]>;
+    render(createElement(DashboardView, { loading: false, snapshot, schedule, currentDate: new Date("2026-09-15T09:00:00+08:00") }));
+    expect(screen.queryByText("今日已结束课程")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "已结束 1 节 · 展开" }));
+    expect(screen.getByText("今日已结束课程")).toBeDefined();
+    await screen.findByText("近期没有待完成的截止事项");
+    expect(screen.queryByText("已完成作业")).toBeNull();
+  });
+
+  it("only shows holidays and makeup days in the next seven days", async () => {
+    const academicCalendar = { loadSettings: vi.fn().mockResolvedValue({
+      makeupDays: [{ date: "2026-09-20", weekday: 1, source: "builtin" }, { date: "2026-02-01", weekday: 2, source: "builtin" }],
+      statutoryHolidays: [{ date: "2026-09-18", label: "近期假期" }, { date: "2026-10-01", label: "远期假期" }]
+    }) } as unknown as NonNullable<Parameters<typeof DashboardView>[0]["academicCalendar"]>;
+    render(createElement(DashboardView, { loading: false, snapshot: createUpcomingSnapshot(), academicCalendar, currentDate: new Date("2026-09-15T09:00:00+08:00") }));
+    expect(await screen.findByText("近期假期", { exact: false })).toBeDefined();
+    expect(screen.queryByText("远期假期", { exact: false })).toBeNull();
+    expect(screen.queryByText("02月01日")).toBeNull();
   });
 });

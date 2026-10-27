@@ -52,6 +52,103 @@ import { createWorkspaceSnapshotStore } from "./workspaceSnapshotStore";
 import { appendDiagnosticEntry } from "./diagnosticLogStore";
 import { publishE2eFixtureCapabilities } from "./e2eFixtureSources";
 import { useE2eFixtureSources } from "./officialAcademicCalendarRequest";
+import { hubProjection, loadHubState, syncHubAssignments } from "./hubService";
+import { registerHubHandlers } from "./hubIpc";
+import { projectHubWorkspace } from "./hubWorkspace";
+import { HUB_FIXTURE_ACCOUNT_ID, useOfflineHubFixture } from "./e2eHubFixture";
+import { loadCalendarEventPersonalizations, saveCalendarEventPersonalization } from "./deskCalendarStateStore";
+import { manifest as deadlineManifest } from "@campusos/plugin-deadline-assistant/manifest";
+import { setHubWorkState } from "@campusos/shared";
+import { dispatchHubOutbox } from "./hubOutboxDispatcher";
+import { createHubDeliveryGate } from "./hubDeliveryGate";
+import { addNotification } from "./notificationCenter";
+import type { HubAction } from "../shared/hubBridge";
+
+// Hydration also persists migrations/projections. Serialize every snapshot
+// read-modify-write so a slow hydrate cannot overwrite a newer sync result.
+let workspaceMutation: Promise<unknown> = Promise.resolve();
+const mutateWorkspaceSnapshot = <T>(operation: () => Promise<T>): Promise<T> => {
+  const result = workspaceMutation.then(operation);
+  workspaceMutation = result.catch(() => undefined);
+  return result;
+};
+
+export const currentHubAccountId = async (): Promise<string | null> => {
+  if (useOfflineHubFixture()) return HUB_FIXTURE_ACCOUNT_ID;
+  const credential = await readAcademicCredentialRecord();
+  return credential.verificationState === "verified" ? credential.authenticatedProfile?.studentId ?? null : null;
+};
+
+const calendarHubEventId = (sourceId: string): string => `calendar:${deadlineManifest.id}:${sourceId}`;
+const hubDeliveryGate = createHubDeliveryGate();
+
+const dispatchHubChanges = async (accountId: string, resume: boolean): Promise<void> => {
+  const warnings = await dispatchHubOutbox(getOfficialDatabaseService(), accountId, async (event, id, showDesktop) => {
+    if ((await currentHubAccountId() ?? "local-manual") !== accountId) throw new Error("ACCOUNT_CHANGED");
+    const summary = event.kind === "updates.summary";
+    return addNotification({ id, kind: "sync", source: "system", title: summary ? "恢复后有待核对的变化" : event.gap ? "来源存在采集缺口" : "事项发生变化", body: summary ? "已汇总尚未处理的变化；休眠期间可能存在采集缺口，请核对来源。" : "请在总览查看已观察到的变化；此提示不代表来源覆盖完整。", actionTarget: "dashboard", entityId: event.entityId, showDesktop, desktopBody: summary ? "打开 CampusOS 核对已汇总的变化。" : "打开 CampusOS 核对来源变化。" });
+  }, new Date(), process.env.CAMPUSOS_FIXTURE_OFFLINE === "1", { resume });
+  // A slow consumer never prevents workspace sync. Its preview returns CURSOR_EXPIRED.
+  if (warnings.length > 0) await appendDiagnosticEntry({
+    module: "campus-hub",
+    operation: "notification-cursor-expired",
+    state: "unavailable",
+    durationMs: 0,
+    message: "A notification subscription missed retained changes and needs a fresh snapshot."
+  }).catch(() => undefined);
+};
+
+export const deliverHubChanges = (accountId: string): Promise<void> => hubDeliveryGate.deliver(async resume => {
+  const targetAccount = resume ? await currentHubAccountId() ?? "local-manual" : accountId;
+  await dispatchHubChanges(targetAccount, resume);
+});
+
+export const suspendHubChangeDelivery = (): void => hubDeliveryGate.suspend();
+
+export const resumeHubChangeDelivery = (): Promise<void> => hubDeliveryGate.resume(async resume => {
+  // An earlier serialized delivery may already have consumed this wake boundary.
+  if (!resume) return;
+  await dispatchHubChanges(await currentHubAccountId() ?? "local-manual", true);
+});
+
+export const refreshPersistedHubProjection = (): Promise<void> => mutateWorkspaceSnapshot(async () => {
+  const stored = await getWorkspaceSnapshotStore().load();
+  const accountId = await currentHubAccountId();
+  if (stored) {
+    const snapshot = { ...stored.snapshot, hub: accountId ? hubProjection(
+      loadHubState(getOfficialDatabaseService(), accountId), new Date().toISOString()
+    ) : null };
+    await getWorkspaceSnapshotStore().save(snapshot);
+    scheduleWorkspaceReminders(snapshot, await readReminderSettingsRecord(), new Date(), readLocalReminderTasks());
+  }
+  if (accountId && await currentHubAccountId() === accountId) await deliverHubChanges(accountId);
+  notifyCampusWorkspaceChanged();
+});
+
+/** Keep the existing calendar completion control as a local-work annotation. */
+export const updateHubWorkFromCalendarCompletion = async (eventId: string, completed: boolean): Promise<void> => {
+  const accountId = await currentHubAccountId();
+  if (!accountId) return;
+  const database = getOfficialDatabaseService();
+  const state = loadHubState(database, accountId);
+  const item = state.items.find(candidate => calendarHubEventId(candidate.source.sourceId) === eventId);
+  if (!item) return; // Courses and local schedule tasks retain their existing path.
+  database.saveHubJournal(accountId, setHubWorkState(state, item.id, completed ? "done" : "not_started"), new Date().toISOString());
+  await refreshPersistedHubProjection();
+};
+
+export const applyHubActionSideEffects = async (action?: HubAction, expectedAccountId?: string): Promise<void> => {
+  const accountId = await currentHubAccountId();
+  if (expectedAccountId && accountId !== expectedAccountId) throw new Error("ACCOUNT_CHANGED");
+  if (accountId && action?.kind === "work") {
+    const item = loadHubState(getOfficialDatabaseService(), accountId).items.find(item => item.id === action.itemId);
+    if (item) {
+      saveCalendarEventPersonalization(calendarHubEventId(item.source.sourceId), { completed: item.workState === "done" });
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send("campusos:schedule:changed");
+    }
+  }
+  await refreshPersistedHubProjection();
+};
 
 const readLocalReminderTasks = (): LocalTaskRecord[] => {
   const stored = getOfficialDatabaseService().loadLocalTasks();
@@ -257,8 +354,19 @@ const buildGeneratedRecord = async (
     }
   };
   if (credentialScope(await readAcademicCredentialRecord()) !== scopeKey) throw new Error("账号已改变，请重新同步当前账号。");
-  const stored = await getWorkspaceSnapshotStore().save(snapshot);
+  const hubAccountId = useOfflineHubFixture() ? HUB_FIXTURE_ACCOUNT_ID : verifiedAcademicAccountId;
+  const assignmentRecord = sourceRecords.find(record => record.capability === "learning.assignments@1" &&
+    record.providerId === zjuLearningManifest.id && record.accountId === hubAccountId) as CapabilityRecord<LearningAssignmentsData> | undefined;
+  const hub = hubAccountId ? syncHubAssignments(getOfficialDatabaseService(), hubAccountId,
+    zjuLearningManifest.id, assignmentRecord ?? null, now.toISOString(), Object.fromEntries(
+      Object.entries(loadCalendarEventPersonalizations()).filter(([id]) => id.startsWith(`calendar:${deadlineManifest.id}:`))
+        .map(([id, value]) => [id.slice(`calendar:${deadlineManifest.id}:`.length), value.completed === true])
+    )) : null;
+  const annotatedSnapshot = hubAccountId ? projectHubWorkspace(snapshot,
+    loadHubState(getOfficialDatabaseService(), hubAccountId), reminderSettings.leadMinutes) : snapshot;
+  const stored = await getWorkspaceSnapshotStore().save({ ...annotatedSnapshot, hub });
   scheduleWorkspaceReminders(stored.snapshot, reminderSettings, new Date(), readLocalReminderTasks());
+  if (hubAccountId && await currentHubAccountId() === hubAccountId) await deliverHubChanges(hubAccountId);
   if (verifiedAcademicAccountId) {
     const assignments = await getOfficialCapabilityRepository().read<LearningAssignmentsData>("learning.assignments@1");
     await processLearningAssessmentNotifications({ accountId: verifiedAcademicAccountId,
@@ -275,17 +383,21 @@ const buildGeneratedRecord = async (
 };
 
 export const hydrateCampusWorkspace =
-  async (): Promise<CampusWorkspaceRecord> => {
+  (): Promise<CampusWorkspaceRecord> => mutateWorkspaceSnapshot(async () => {
     const snapshotStore = getWorkspaceSnapshotStore();
     const stored = await snapshotStore.load();
 
     if (stored) {
       const reminderSettings = await readReminderSettingsRecord();
+      const hubAccountId = await currentHubAccountId();
       let snapshot = pruneWorkspaceDeadlinesBeforeToday(
         pruneUnsupportedWorkspaceSources(stored.snapshot),
         new Date().toISOString(),
         reminderSettings.leadMinutes
       );
+      snapshot = { ...snapshot, hub: hubAccountId ? hubProjection(
+        loadHubState(getOfficialDatabaseService(), hubAccountId), new Date().toISOString()
+      ) : null };
       // Migrate snapshots written before the academicTimetable projection was
       // introduced from Core's already-persisted, account-scoped capability cache.
       // No connector activation or upstream request occurs on this startup path.
@@ -321,7 +433,7 @@ export const hydrateCampusWorkspace =
     }
 
     return buildGeneratedRecord("generated");
-  };
+  });
 
 let pendingWorkspaceSync: { background: boolean; operation: Promise<CampusWorkspaceRecord> } | null = null;
 export const syncCampusWorkspace = async (
@@ -336,7 +448,7 @@ export const syncCampusWorkspace = async (
     }
     return current.operation;
   }
-  const operation = buildGeneratedRecord("synced", options.notifyGradeChanges !== false, options.background === true)
+  const operation = mutateWorkspaceSnapshot(() => buildGeneratedRecord("synced", options.notifyGradeChanges !== false, options.background === true))
     .finally(() => { if (pendingWorkspaceSync?.operation === operation) pendingWorkspaceSync = null; });
   pendingWorkspaceSync = { background: options.background === true, operation };
   return operation;
@@ -345,7 +457,7 @@ export const syncCampusWorkspace = async (
 export const rescheduleCampusWorkspaceReminders = async (
   settings: ReminderSettingsRecord,
   now = new Date()
-): Promise<ReminderSchedulerState> => {
+): Promise<ReminderSchedulerState> => mutateWorkspaceSnapshot(async () => {
   const snapshotStore = getWorkspaceSnapshotStore();
   const stored = await snapshotStore.load();
   if (!stored) return scheduleWorkspaceReminders(null, settings, now, readLocalReminderTasks());
@@ -361,15 +473,24 @@ export const rescheduleCampusWorkspaceReminders = async (
   }
 
   return scheduleWorkspaceReminders(snapshot, settings, now, readLocalReminderTasks());
-};
+});
 
 export const registerCampusWorkspaceHandlers = (options?: { onSynced?: () => void | Promise<void> }): void => {
+  registerHubHandlers({
+    database: getOfficialDatabaseService,
+    accountId: currentHubAccountId,
+    onChanged: async (action) => {
+      await applyHubActionSideEffects(action);
+      if (options?.onSynced) await options.onSynced();
+    }
+  });
   registerTrustedIpcHandler("campusos:workspace:hydrate", async () =>
     hydrateCampusWorkspace()
   );
   registerTrustedIpcHandler("campusos:workspace:sync", async () => {
     const result = await syncCampusWorkspace();
     if (options?.onSynced) await options.onSynced();
+    notifyCampusWorkspaceChanged();
     return result;
   });
 };

@@ -15,6 +15,7 @@ import {
 } from "./aiAssistantService";
 import type { AcademicQueryDataReader } from "./academicQuery";
 import { registerTrustedIpcHandler } from "./trustedIpc";
+import { isSecureStorageAvailable } from "./secureStorage";
 
 const SETTINGS_FILE = "ai-assistant.json";
 
@@ -25,7 +26,7 @@ export const createAiAssistantVault = (): AiAssistantVault => {
   const storagePath = join(app.getPath("userData"), "secure", SETTINGS_FILE);
   return {
     encrypted: true,
-    isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+    isEncryptionAvailable: isSecureStorageAvailable,
     encrypt: (value) => safeStorage.encryptString(value).toString("base64"),
     decrypt: (value) => safeStorage.decryptString(Buffer.from(value, "base64")),
     read: async () => {

@@ -52,7 +52,7 @@ export const defaultCookiePath = (url: URL): string => {
     return "/";
   }
 
-  return url.pathname.slice(0, finalSlash + 1);
+  return url.pathname.slice(0, finalSlash);
 };
 
 export const domainMatches = (hostname: string, domain: string): boolean =>
@@ -85,7 +85,7 @@ export class CookieJar {
       let path = defaultCookiePath(url);
       let secure = false;
       let expiresAt: number | null = null;
-      let deleteCookie = value.length === 0;
+      const deleteCookie = value.length === 0;
 
       for (const segment of segments) {
         const attribute = segment.trim();
@@ -113,20 +113,20 @@ export class CookieJar {
         } else if (attributeName === "max-age") {
           const maxAge = Number.parseInt(attributeValue, 10);
           if (Number.isFinite(maxAge)) {
-            deleteCookie ||= maxAge <= 0;
             expiresAt = Date.now() + maxAge * 1_000;
           }
         } else if (attributeName === "expires" && expiresAt === null) {
           const parsed = Date.parse(attributeValue);
           if (Number.isFinite(parsed)) {
             expiresAt = parsed;
-            deleteCookie ||= parsed <= Date.now();
           }
         }
       }
 
       const key = `${domain}\n${path}\n${name}`;
-      if (deleteCookie) {
+      // Evaluate expiry after all attributes: Max-Age overrides Expires even
+      // when an already-expired Expires attribute appeared first.
+      if (deleteCookie || (expiresAt !== null && expiresAt <= Date.now())) {
         this.#cookies.delete(key);
         continue;
       }

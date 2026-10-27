@@ -25,13 +25,9 @@ export const preparePluginRuntimeStartupCache = (
 });
 
 /**
- * Makes a startup cache usable even after an upgrade added new official
- * plugins (e.g. campus-feed). Instead of discarding the cache and forcing a
- * full (slow) runtime load, plugins missing from the cache are appended with
- * their default configuration — official plugins are enabled by default — and
- * the whole set is re-resolved through the formal runtime rules. This lets a
- * newly added plugin appear in the sidebar immediately on first launch after
- * the upgrade without waiting for the background full load to finish.
+ * Append missing official plugins without discarding cached user choices.
+ * Only ready, trusted additions start enabled. Resolve the combined graph,
+ * keeping third-party execution blocked until fresh package validation.
  */
 export const augmentStartupCacheWithOfficialPlugins = (
   snapshot: PluginRuntimeSnapshot,

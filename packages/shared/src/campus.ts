@@ -178,6 +178,8 @@ export interface CampusWorkspaceSnapshot {
   courses: CampusCourseSession[];
   todayCourses: CampusCourseSession[];
   deadlines: CampusDeadline[];
+  /** Account-scoped projection of existing assignments and local annotations. */
+  hub?: import("./hub").HubProjection | null;
   /** Canonical calendar projection consumed by the Schedule module. */
   calendarEvents?: import("./pluginCapabilities").CalendarEventRecord[];
   /** Persisted academic presentation data, available before plugin/network refresh. */

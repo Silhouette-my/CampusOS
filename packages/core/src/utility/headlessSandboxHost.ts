@@ -14,19 +14,16 @@ if (!parentPort) {
 let handled = false;
 parentPort.on("message", (event) => {
   const message = parseHeadlessUtilityRunMessage(event.data);
-  if (handled || !message) {
-    if (message) {
-      const response: HeadlessUtilityFailureMessage = {
-        kind: "result",
-        protocolVersion: HEADLESS_UTILITY_PROTOCOL_VERSION,
-        requestId: message.requestId,
-        ok: false,
-        error: handled
-          ? "第三方 headless utility 每次只接受一个请求。"
-          : "第三方 headless utility 请求无效。"
-      };
-      parentPort.postMessage(response);
-    }
+  if (!message) return;
+  if (handled) {
+    const response: HeadlessUtilityFailureMessage = {
+      kind: "result",
+      protocolVersion: HEADLESS_UTILITY_PROTOCOL_VERSION,
+      requestId: message.requestId,
+      ok: false,
+      error: "第三方 headless utility 每次只接受一个请求。"
+    };
+    parentPort.postMessage(response);
     return;
   }
   handled = true;

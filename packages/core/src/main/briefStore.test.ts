@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BriefCachedItem, BriefProfile, BriefSnapshot } from "@campusos/shared";
 import { createBriefStore } from "./briefStore";
 import { createDatabaseService } from "./databaseService";
@@ -92,6 +92,25 @@ describe("briefStore", () => {
     const stored = await store.loadSnapshot();
     expect(stored?.snapshot.date).toBe("2026-08-22");
     expect(stored?.snapshot.sections[0].items[0].titleZh).toBe("标题");
+  });
+
+  it("commits consumed items together with their snapshot", async () => {
+    await store.saveSnapshot(snapshot(), [cachedItem("fp-1")]);
+    expect((await store.loadSnapshot())?.snapshot).toEqual(snapshot());
+    expect(await store.findItem("fp-1")).toEqual(cachedItem("fp-1"));
+  });
+
+  it("rolls back consumed items if saving the snapshot fails", async () => {
+    const save = vi.spyOn(database, "saveBriefSnapshot").mockImplementationOnce(() => {
+      throw new Error("snapshot storage failed");
+    });
+    try {
+      await expect(store.saveSnapshot(snapshot(), [cachedItem("fp-1")])).rejects.toThrow("snapshot storage failed");
+      expect(await store.findItem("fp-1")).toBeNull();
+      expect(await store.loadSnapshot()).toBeNull();
+    } finally {
+      save.mockRestore();
+    }
   });
 
   it("rejects an invalid stored snapshot", async () => {

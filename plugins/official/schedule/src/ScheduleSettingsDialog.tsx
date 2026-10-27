@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ReminderSettingsRecord } from "@campusos/shared";
@@ -20,15 +20,24 @@ export const ScheduleSettingsDialog = ({
   const [busy, setBusy] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
   const [rawRecord, setRawRecord] = useState<ReminderSettingsRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
 
   useEffect(() => {
+    const currentGeneration = ++generation.current;
+    setSavedNote(false);
+    setBusy(false);
     if (!open) {
-      setSavedNote(false);
       return;
     }
+    setLoading(true);
+    setRawRecord(null);
+    setError(null);
     const bridge = window.campusos?.reminders;
     if (bridge?.loadSettings) {
       void bridge.loadSettings().then((rec) => {
+        if (generation.current !== currentGeneration) return;
         setRawRecord(rec);
         setEnabled(rec.enabled);
         if (typeof rec.courseReminderLeadMinutes === "number") {
@@ -39,34 +48,48 @@ export const ScheduleSettingsDialog = ({
         if (typeof rec.departurePromptText === "string") {
           setDeparturePromptText(rec.departurePromptText);
         }
-      }).catch(() => undefined);
+      }).catch((cause: unknown) => {
+        if (generation.current === currentGeneration) {
+          setError(cause instanceof Error ? cause.message : "提醒设置读取失败，请关闭后重试。");
+        }
+      }).finally(() => {
+        if (generation.current === currentGeneration) setLoading(false);
+      });
+    } else {
+      setLoading(false);
+      setError("提醒服务尚未连接。");
     }
+    return () => { generation.current += 1; };
   }, [open]);
+
+  useEffect(() => {
+    if (!savedNote) return;
+    const timer = window.setTimeout(() => onOpenChange(false), 500);
+    return () => window.clearTimeout(timer);
+  }, [savedNote, onOpenChange]);
 
   const handleSave = async (): Promise<void> => {
     const bridge = window.campusos?.reminders;
-    if (!bridge?.saveSettings) {
-      onOpenChange(false);
-      return;
-    }
+    if (!bridge?.saveSettings || !rawRecord || loading) return;
+    const currentGeneration = generation.current;
     setBusy(true);
     setSavedNote(false);
+    setError(null);
     try {
       await bridge.saveSettings({
         enabled,
-        leadMinutes: rawRecord?.leadMinutes ?? [15, 120],
-        gradeChangesEnabled: rawRecord?.gradeChangesEnabled !== false,
+        leadMinutes: rawRecord.leadMinutes,
+        gradeChangesEnabled: rawRecord.gradeChangesEnabled !== false,
         courseReminderLeadMinutes: courseLeadMinutes,
         departurePromptText: departurePromptText.trim() || "勾勾够出发喽"
       });
-      setSavedNote(true);
-      setTimeout(() => {
-        onOpenChange(false);
-      }, 500);
-    } catch {
-      // Graceful fallback
+      if (generation.current === currentGeneration) setSavedNote(true);
+    } catch (cause) {
+      if (generation.current === currentGeneration) {
+        setError(cause instanceof Error ? cause.message : "提醒设置保存失败，请重试。");
+      }
     } finally {
-      setBusy(false);
+      if (generation.current === currentGeneration) setBusy(false);
     }
   };
 
@@ -76,7 +99,9 @@ export const ScheduleSettingsDialog = ({
         <DialogHeader>
           <DialogTitle>日程与上课提醒设置</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        {loading ? <p role="status">正在读取提醒设置…</p> : null}
+        {error ? <p className="error-copy" role="alert">{error}</p> : null}
+        <fieldset disabled={loading || !rawRecord || busy} className="space-y-4 py-2">
           <div className="flex items-center justify-between">
             <label htmlFor="course-reminder-toggle" className="text-sm font-medium">
               开启上课桌面提醒
@@ -147,14 +172,14 @@ export const ScheduleSettingsDialog = ({
               显示在上课提醒原生弹窗最底部，激励按时出发上课。
             </p>
           </div>
-        </div>
+        </fieldset>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t">
           {savedNote ? <span className="text-sm text-green-600 font-medium mr-auto">已保存设置</span> : null}
           <Button variant="ghost" type="button" disabled={busy} onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button type="button" disabled={busy} onClick={() => void handleSave()}>
+          <Button type="button" disabled={busy || loading || !rawRecord || !window.campusos?.reminders?.saveSettings} onClick={() => void handleSave()}>
             {busy ? "保存中" : "保存"}
           </Button>
         </div>

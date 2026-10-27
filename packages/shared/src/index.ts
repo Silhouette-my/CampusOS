@@ -44,6 +44,8 @@ export * from "./meetingNumber";
 export * from "./reminderBridge";
 export * from "./calendarEventNote";
 export * from "./calendarCompletion";
+export * from "./hub";
+export * from "./hubEngine";
 
 export type CampusPermission =
   | `network:${string}`
@@ -406,7 +408,9 @@ export const validateManifestV2 = (
     issues.push("Manifest v2 sourceScope 必须是非空字符串数组");
   }
 
-  if (typeof candidate.contributes !== "object" || candidate.contributes === null) {
+  const declaredTargets = new Set<string>();
+  const parentTargets: string[] = [];
+  if (typeof candidate.contributes !== "object" || candidate.contributes === null || Array.isArray(candidate.contributes)) {
     issues.push("Manifest v2 contributes 必须是对象");
   } else {
     const contributes = candidate.contributes as Record<string, unknown>;
@@ -420,6 +424,12 @@ export const validateManifestV2 = (
         }
 
         const candidateView = view as Record<string, unknown>;
+        if (typeof candidateView.activityTarget === "string") {
+          declaredTargets.add(candidateView.activityTarget);
+        }
+        if (typeof candidateView.parentActivityTarget === "string") {
+          parentTargets.push(candidateView.parentActivityTarget);
+        }
         for (const field of ["id", "title", "icon"]) {
           if (
             typeof candidateView[field] !== "string" ||
@@ -474,23 +484,10 @@ export const validateManifestV2 = (
   }
 
   // parentActivityTarget 必须指向本 manifest 内某个 activity view 的 activityTarget。
-  const candidateWithViews = manifest as {
-    contributes?: {
-      views?: Array<{ activityTarget?: string; parentActivityTarget?: string }>;
-    };
-  };
-  const declaredTargets = new Set(
-    (candidateWithViews.contributes?.views ?? [])
-      .map((view) => view.activityTarget)
-      .filter((target): target is string => typeof target === "string")
-  );
-  for (const view of candidateWithViews.contributes?.views ?? []) {
-    if (
-      typeof view.parentActivityTarget === "string" &&
-      !declaredTargets.has(view.parentActivityTarget)
-    ) {
+  for (const parentTarget of parentTargets) {
+    if (!declaredTargets.has(parentTarget)) {
       issues.push(
-        `Manifest v2 parentActivityTarget ${view.parentActivityTarget} 未指向任何 activityTarget`
+        `Manifest v2 parentActivityTarget ${parentTarget} 未指向任何 activityTarget`
       );
     }
   }

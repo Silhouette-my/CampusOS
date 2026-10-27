@@ -5,11 +5,8 @@ import { assertTrustedRenderer } from "./ipcSecurity";
 import { registerWindowIpcHandler } from "./trustedIpc";
 import { resolveCourseEventDetails, resolveLocalTaskReminderAt, resolveCalendarEventNote } from "@campusos/shared";
 
-// datetime-local controls describe the calendar's Shanghai clock, regardless
-// of the operating system's timezone. Already-qualified ISO timestamps survive.
-const calendarInputTime = (value: string): string => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value) ? `${value}+08:00` : value;
 import { app, BrowserWindow, ipcMain, nativeTheme, screen, shell, type IpcMainEvent, type IpcMainInvokeEvent, type Rectangle } from "electron";
-import { hydrateCampusWorkspace } from "./campusWorkspaceStore";
+import { hydrateCampusWorkspace, updateHubWorkFromCalendarCompletion } from "./campusWorkspaceStore";
 import { loadSchedulePeriods, loadScheduleTasks, saveScheduleTask, mutateScheduleTask } from "./scheduleIpc";
 import { openZhiyunClassroom, parseZhiyunClassroomOpenInput } from "./zhiyunClassroom";
 import { pinWindowToDesktopBottom } from "./desktopPinning";
@@ -30,6 +27,10 @@ import {
   type DeskCalendarSettings
 } from "./deskCalendarSettings";
 import { readReminderSettingsRecord } from "./reminderSettingsStore";
+
+// datetime-local controls describe the calendar's Shanghai clock, regardless
+// of the operating system's timezone. Already-qualified ISO timestamps survive.
+const calendarInputTime = (value: string): string => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value) ? `${value}+08:00` : value;
 
 /** 桌面日历窗口对外暴露的数据（渲染层 CalData）。 */
 interface DeskCalendarData {
@@ -758,6 +759,8 @@ export const registerDeskCalendarHostHandlers = (): void => {
         completed: (input as { completed?: boolean })?.completed,
         completedAt: (input as { completedAt?: string | null })?.completedAt
       });
+      const completed = (input as { completed?: unknown })?.completed;
+      if (typeof completed === "boolean") await updateHubWorkFromCalendarCompletion(id, completed);
       await sendDataToWindow();
       return { ok: true };
     }

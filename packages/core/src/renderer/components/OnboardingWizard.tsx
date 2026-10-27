@@ -378,7 +378,7 @@ export const OnboardingWizard = ({
             <h2 className="onboarding-step-title">连接 ZJU 统一认证</h2>
             <p className="page-copy">
               输入你的学号和密码以拉取课表、考试和作业。
-              密码由操作系统安全加密保存，不会上传或泄露。
+              密码用于浙江大学统一认证，并由操作系统加密保存在本机。
             </p>
 
             <fieldset
@@ -774,10 +774,10 @@ export const OnboardingWizard = ({
           <div className="onboarding-step-content">
               <div className="onboarding-done-mark" aria-hidden="true">✓</div>
 
-            <h2 className="onboarding-step-title">一切就绪</h2>
+            <h2 className="onboarding-step-title">配置完成</h2>
             <p className="page-copy">
               今天是 {formattedDate}。
-              CampusOS 已经配置完成 — 课表、考试、作业和扩展都已接入。
+              基础配置已保存，可在工作台核对数据并继续管理扩展。
             </p>
 
             <div className="onboarding-done-highlights">
@@ -796,12 +796,19 @@ export const OnboardingWizard = ({
                 </span>
               </div>
                 <div className="onboarding-done-item">
-                  <strong>扩展已就绪</strong>
+                  <strong>{readyPluginIds.length} / {RECOMMENDED_PLUGIN_IDS.length} 项扩展已就绪</strong>
                 <span>
-                  学业、日程、资料和 AI 助手模块可用
+                  {readyPluginIds.length === RECOMMENDED_PLUGIN_IDS.length
+                    ? "学业、日程、资料和 AI 助手模块可用"
+                    : `${RECOMMENDED_PLUGIN_IDS.length - readyPluginIds.length} 项扩展尚未就绪，可在扩展面板中处理。`}
                 </span>
               </div>
             </div>
+
+            {pluginErrors.length > 0 ? <div className="error-copy" role="alert">
+              <p>部分扩展未能启用：</p>
+              {pluginErrors.map((error, index) => <p key={index}>{error}</p>)}
+            </div> : null}
 
             <div className="settings-actions onboarding-actions">
               <Button

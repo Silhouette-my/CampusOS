@@ -1,14 +1,6 @@
 /*
  * dashboard styles.
  *
- * Ordered part of the legacy stylesheet, kept in cascade order: styles.css
- * imports the parts in rule order and a nested
- * unlayered @import inherits the caller's layer context, so the main window
- * (layer(legacy)) and the desk-calendar window (unlayered) both see exactly the order
- * these rules were written in. Keep that property when editing this file: move whole
- * rules between parts only through scripts/peel-css-module.mjs, which rebuilds the
- * ordered rule lines and verifies they are unchanged before it writes anything.
- *
  * Dashboard layout: content sections, section headings and the download-in-progress counter.
  */
 
@@ -74,3 +66,33 @@
 .section-heading-actions .download-in-progress-count:empty {
   display: none;
 }
+
+.dashboard-tabs > [role="tablist"] {
+  margin-bottom: 16px;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+.dashboard-tabs [role="tabpanel"][hidden] { display: none; }
+
+.dashboard-focus-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  padding: 8px 0 20px;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.dashboard-focus-strip strong { margin-left: 8px; color: var(--ink); font-size: 1.25rem; }
+.dashboard-focus-strip button { margin-left: auto; }
+.dashboard-layout .course-item { min-height: 84px; padding: 14px 0; }
+.dashboard-layout .section-heading { flex-wrap: wrap; gap: 6px 16px; }
+.dashboard-layout .section-heading > span { font-family: var(--font-body); font-size: 0.8rem; }
+.dashboard-layout .makeup-card { grid-column: 1 / -1; }
+.dashboard-layout .todo-omitted-note { font-size: 0.8rem; }
+.dashboard-layout .course-content strong,
+.dashboard-layout .todo-content strong { white-space: normal; overflow-wrap: anywhere; }
+.dashboard-tools > details { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.dashboard-tools > details > summary { cursor: pointer; color: var(--ink); font-weight: 600; }
