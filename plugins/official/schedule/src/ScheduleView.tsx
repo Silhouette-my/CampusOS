@@ -1136,7 +1136,7 @@ export const ScheduleView = ({
       <div className="schedule-layout" hidden={pageSection === "assignments" && Boolean(assignmentsSection)}>
         <section className="schedule-calendar-section" aria-label="日历">
           <header className="schedule-calendar-toolbar">
-            <div className="calendar-view-switcher" role="group" aria-label="日历视图">
+            <div className="segmented calendar-view-switcher" role="group" aria-label="日历视图">
               {(["month", "week", "agenda", "day"] as const).map((mode) => (
                 <button
                   className={viewMode === mode ? "is-active" : undefined}

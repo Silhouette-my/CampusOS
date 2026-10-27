@@ -529,20 +529,20 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
                 {unreadCount > 0 ? <Badge variant="secondary">{unreadCount} 条未读</Badge> : null}
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                {sources.length === 0 ? "尚未配置订阅源" : Object.keys(snapshot?.lastRefresh ?? {}).length > 0 ? `上次更新 ${formatLastRefresh(Object.values(snapshot!.lastRefresh).sort().at(-1)!)}` : "尚未抓取，点击刷新开始"}
+                {sources.length === 0 ? "尚未配置订阅源" : Object.keys(snapshot?.lastRefresh ?? {}).length > 0 ? `上次更新 ${formatLastRefresh(Object.values(snapshot!.lastRefresh).sort().at(-1)!)}` : "还没有抓取过，点「刷新全部」开始"}
               </p>
             </div>
             <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-              <div className="flex gap-1 rounded-lg border border-border bg-muted/60 p-1" role="group" aria-label="视图方式">
-                <Button size="sm" variant={viewMode === "grouped" ? "default" : "ghost"} onClick={() => setViewMode("grouped")}>按源</Button>
-                <Button size="sm" variant={viewMode === "all" ? "default" : "ghost"} onClick={() => setViewMode("all")}>时间流</Button>
+              <div className="segmented" role="group" aria-label="视图方式">
+                <button type="button" aria-pressed={viewMode === "grouped"} onClick={() => setViewMode("grouped")}>按源</button>
+                <button type="button" aria-pressed={viewMode === "all"} onClick={() => setViewMode("all")}>时间流</button>
               </div>
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Switch checked={onlyUnread} onCheckedChange={setOnlyUnread} aria-label="只看未读" />
                 只看未读
               </label>
               {unreadCount > 0 ? <Button variant="outline" onClick={() => void markAllRead()} className="w-full sm:w-auto"><Check className="size-4" aria-hidden="true" />全部已读</Button> : null}
-              <Button onClick={() => void refreshAll()} disabled={loading} className="w-full sm:w-auto"><RefreshCw className={loading ? "animate-spin" : undefined} aria-hidden="true" />{loading ? "刷新中" : "刷新全部"}</Button>
+              <Button variant="outline" onClick={() => void refreshAll()} disabled={loading} className="w-full sm:w-auto"><RefreshCw className={loading ? "animate-spin" : undefined} aria-hidden="true" />{loading ? "刷新中" : "刷新全部"}</Button>
             </div>
           </div>
 

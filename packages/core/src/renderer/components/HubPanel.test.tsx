@@ -66,7 +66,7 @@ describe("HubPanel", () => {
     expect(screen.getByText(/最近成功：/)).toBeTruthy();
     expect(screen.getByText("来源还有补充提示；请在来源页面核对详情。")).toBeTruthy();
     expect(screen.queryByText(/Raw English warning|raw engine warning/)).toBeNull();
-    expect(screen.getByText(/当前没有可显示的事项/)).toBeTruthy();
+    expect(screen.getByText(/没有符合条件的事项/)).toBeTruthy();
   });
 
   it("sends work and claim actions only after the matching button is clicked", async () => {

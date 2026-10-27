@@ -193,29 +193,6 @@
   gap: 4px;
 }
 
-.schedule-calendar-toolbar .calendar-view-switcher {
-  display: flex;
-  gap: 3px;
-}
-
-.schedule-calendar-toolbar .calendar-view-switcher button {
-  min-height: 32px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-soft);
-  cursor: pointer;
-  padding: 0 9px;
-  font-size: 0.78rem;
-}
-
-.schedule-calendar-toolbar .calendar-view-switcher button:hover,
-.schedule-calendar-toolbar .calendar-view-switcher button.is-active {
-  border-color: var(--line);
-  background: var(--paper-deep);
-  color: var(--ink);
-}
-
 .schedule-month-grid {
   display: grid;
   min-width: 700px;

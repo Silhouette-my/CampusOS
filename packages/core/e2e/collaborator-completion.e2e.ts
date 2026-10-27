@@ -424,7 +424,7 @@ test(
       await expect(feedItem).toBeVisible();
       await expect(page.locator("[data-feed-item-id]")).toHaveCount(50);
       await expect(feedItem.getByRole("button", { name: "正文" })).toHaveCount(0);
-      await page.keyboard.press("Control+f");
+      await page.keyboard.press("Control+k");
       const searchDialog = page.getByRole("dialog", { name: "全局搜索" });
       await searchDialog.getByRole("searchbox").fill("脱敏缓存正文");
       await expect(searchDialog.getByText("没有匹配结果")).toBeVisible();

@@ -34,11 +34,11 @@ export const SiteCapturePanel = ({ bridge, accountId }: { bridge: HubSiteBridge;
   const selection = pending ? { id: pending.id, expectedAccountId: accountId } : null;
   return <section className="content-section hub-panel" aria-labelledby="site-capture-title">
     <h2 id="site-capture-title">网页事项与办事状态</h2>
-    <p className="page-copy">在浏览器扩展中主动采集当前 PTA／教务页面元数据，再在此审核并确认同步。只处理页面已经呈现的字段；不刷新页面、不提交申请或作业。</p>
+    <p className="page-copy">在浏览器扩展里采集当前 PTA 或教务页面，然后在这里核对后同步。</p>
     {error ? <p role="alert">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
     {pending ? <div className="panel-card grid gap-3"><p>{pending.source} · {pending.recordCount} 条 · 有效至 {pending.expiresAt}</p>
       <Button disabled={busy} onClick={() => void act(async () => { const value = await bridge.review(selection!); if (active.current === value.accountId) setReview(value); })}>审核网页元数据</Button>
-      {review && review.id === pending.id && review.accountId === accountId ? <><CaptureDetails capture={review.capture} /><p>确认后 PTA 记录进入现有事项；教务状态保存到本地并记录后续变化。缺少的行不作为删除，未知时间不生成提醒，不会自动调用 AI。</p><Button disabled={busy} onClick={() => void act(async () => { const account = accountId; const result = await bridge.confirm(selection!); if (active.current !== account) return; setReview(null); setSaved([]); setMessage(`已确认同步 ${result.recordCount} 条页面元数据。`); await reload(); })}>确认同步这些网页记录</Button></> : null}
+      {review && review.id === pending.id && review.accountId === accountId ? <><CaptureDetails capture={review.capture} /><p>确认后，PTA 作业加入事项，教务状态保存在本地并跟踪变化。</p><Button disabled={busy} onClick={() => void act(async () => { const account = accountId; const result = await bridge.confirm(selection!); if (active.current !== account) return; setReview(null); setSaved([]); setMessage(`已确认同步 ${result.recordCount} 条页面元数据。`); await reload(); })}>确认同步这些网页记录</Button></> : null}
       <Button variant="outline" disabled={busy} onClick={() => void act(async () => { await bridge.discard(selection!); await reload(); })}>丢弃网页待审核内容</Button>
     </div> : <p className="muted">没有网页待审核记录。连接器不会主动读取浏览器。</p>}
     <Button variant="outline" disabled={busy} onClick={() => void act(async () => { const account = accountId; const values = await bridge.saved({ expectedAccountId: account }); if (active.current === account) setSaved(values); })}>查看已确认的页面记录</Button>

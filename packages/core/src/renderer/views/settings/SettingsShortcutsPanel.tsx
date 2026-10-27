@@ -24,7 +24,7 @@ export const SettingsShortcutsPanel = () => {
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>打开全局搜索</strong>
-          <small>默认 Ctrl+F；习惯 Slack/Discord 的用户可切回 Ctrl+K。改动即时生效并持久保存。</small>
+          <small>默认 Ctrl+K；Ctrl+F 留给页面内查找。改动立即生效。</small>
         </div>
         <select
           aria-label="打开全局搜索的快捷键"
@@ -32,8 +32,8 @@ export const SettingsShortcutsPanel = () => {
           value={searchHotkey}
           onChange={(event) => saveSearchHotkey(event.target.value as SearchHotkey)}
         >
-          <option value="ctrl+f">Ctrl+F</option>
           <option value="ctrl+k">Ctrl+K</option>
+          <option value="ctrl+f">Ctrl+F</option>
         </select>
       </div>
     </section>

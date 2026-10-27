@@ -29,10 +29,15 @@ const createProps = (overrides: Partial<Parameters<typeof ActivityBar>[0]> = {})
 };
 
 describe("ActivityBar", () => {
-  it("shows the configured search shortcut instead of a fixed Ctrl F hint", () => {
-    render(createElement(ActivityBar, createProps({ searchHotkey: "ctrl+k" })));
+  it("shows the configured search shortcut instead of a fixed hint", () => {
+    render(createElement(ActivityBar, createProps({ searchHotkey: "ctrl+f" })));
+    expect(screen.getByText("Ctrl F")).toBeTruthy();
+    expect(screen.queryByText("Ctrl K")).toBeNull();
+  });
+
+  it("defaults the search hint to Ctrl K", () => {
+    render(createElement(ActivityBar, createProps()));
     expect(screen.getByText("Ctrl K")).toBeTruthy();
-    expect(screen.queryByText("Ctrl F")).toBeNull();
   });
 
   it("renders primary items and moves settings into the utility navigation", () => {

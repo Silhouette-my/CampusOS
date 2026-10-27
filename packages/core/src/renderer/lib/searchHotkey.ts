@@ -2,11 +2,12 @@
 export type SearchHotkey = "ctrl+f" | "ctrl+k";
 
 const STORAGE_KEY = "campusos.global-search-hotkey";
-const DEFAULT_HOTKEY: SearchHotkey = "ctrl+f";
+// Ctrl+F stays free for find-in-page; users who chose it explicitly keep it.
+const DEFAULT_HOTKEY: SearchHotkey = "ctrl+k";
 
 export const readSearchHotkey = (): SearchHotkey => {
   const stored = window.localStorage.getItem(STORAGE_KEY);
-  return stored === "ctrl+k" ? "ctrl+k" : DEFAULT_HOTKEY;
+  return stored === "ctrl+f" ? "ctrl+f" : DEFAULT_HOTKEY;
 };
 
 export const saveSearchHotkey = (value: SearchHotkey): void => {

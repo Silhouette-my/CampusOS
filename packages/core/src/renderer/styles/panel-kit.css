@@ -69,37 +69,109 @@
 
 .hub-panel {
   grid-column: 1 / -1;
+  display: grid;
+  gap: 16px;
+  font-size: 0.8125rem;
 }
 
-.hub-panel input:not([type="checkbox"]),
+.hub-panel h2,
+.hub-panel h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.hub-panel label {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.hub-panel label:has(> input[type="checkbox"]),
+.hub-panel label:has(> input[type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+
+.hub-panel input[type="checkbox"],
+.hub-panel input[type="radio"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.hub-panel input:not([type="checkbox"]):not([type="radio"]),
 .hub-panel textarea,
 .hub-panel select {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper-deep);
-  color: var(--ink);
-  padding: 8px 10px;
+  min-height: 34px;
   max-width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.8125rem;
 }
 
-.hub-panel input:not([type="checkbox"]),
+.hub-panel input:not([type="checkbox"]):not([type="radio"]),
 .hub-panel textarea {
   display: block;
   width: 100%;
-  margin-top: 6px;
+}
+
+.hub-panel input:focus-visible,
+.hub-panel textarea:focus-visible,
+.hub-panel select:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-wash);
 }
 
 .hub-panel textarea {
   resize: vertical;
-  min-height: 100px;
+  min-height: 120px;
+  line-height: 1.6;
 }
 
 .hub-panel .settings-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  max-width: 540px;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.hub-panel details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.hub-panel details > summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 500;
+  list-style: none;
+}
+
+.hub-panel details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hub-panel details > summary::before {
+  display: inline-block;
+  width: 14px;
+  color: var(--ink-faint);
+  content: "›";
+  transition: transform 160ms ease;
+}
+
+.hub-panel details[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .hub-panel .data-row > div:first-child {

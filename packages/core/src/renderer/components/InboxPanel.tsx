@@ -102,7 +102,7 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
   const managementStale = !!management && (management.accountId !== state?.accountId || management.revision !== state?.revision);
   return <section className="content-section hub-panel" aria-labelledby="inbox-title">
     <h2 id="inbox-title">主动捕获与入箱</h2>
-    <p className="page-copy">粘贴或选择文字文件，先预览再保存。原文只作为内容，不执行其中的指令；不会自动调用 AI 或读取剪贴板。</p>
+    <p className="page-copy">粘贴一段文字或选择文本文件，先预览再保存。</p>
     {error ? <p role="alert" className="panel-error">{error}</p> : null}
     {pending && (!activeAccountId || pending.accountId === activeAccountId) ? <div className="panel-card grid gap-3" aria-label="外部待审核内容"><h3>送来的待审核内容</h3><p>{pending.title} · 有效至 {pending.expiresAt}</p><p>内容暂存于本次应用内存，尚未保存，也未交给 AI。主动载入后再确认入箱；忽略、过期或退出应用后丢弃。</p>{text ? <label><input type="checkbox" checked={replaceDraft} onChange={event => setReplaceDraft(event.target.checked)} />载入时替换当前未保存的草稿</label> : null}<div className="settings-actions"><Button disabled={!bridge || !state || busy || (!!text && !replaceDraft)} onClick={() => void act(async () => { try { const value = await bridge!.reviewPending({ id: pending.id, expectedAccountId: pending.accountId }); acceptPreview(value, pending.accountId); setAiConsent(false); setAiResult(null); } finally { setPending(await bridge!.pending()); setReplaceDraft(false); } })}>载入并预览待审核内容</Button><Button variant="outline" disabled={!bridge || busy} onClick={() => void act(async () => { await bridge!.discardPending({ id: pending.id, expectedAccountId: pending.accountId }); setPending(null); setReplaceDraft(false); })}>忽略待审核内容</Button></div></div> : null}
     <div className="panel-card grid gap-3">
@@ -117,7 +117,7 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
       {assistant ? <div className="grid gap-3">
         <label><input type="checkbox" checked={aiConsent} disabled={busy} onChange={event => setAiConsent(event.target.checked)} />允许把当前这段原文发送给已配置的 AI 服务进行候选审核</label>
         <Button variant="outline" disabled={busy || !aiConsent || !text} onClick={() => void act(reviewCurrentText)}>仅审核当前原文</Button>
-        <p className="muted">AI 不可用时仍可预览与保存。结果只展示候选，不自动写入日程或调用外部操作。</p>
+        <p className="muted">没有连接模型也能预览和保存；AI 只给出候选，确认后才写入。</p>
         {aiResult?.intents.map(intent => <div key={intent.id}><strong>{intent.title.value}</strong><p>候选时间：{intent.deadlineAt.value ?? "未知"} · {intent.deadlineAt.needsConfirmation ? "需确认" : "仍需人工核对"}</p><p>原文证据：{intent.deadlineAt.evidence?.text ?? "没有直接时间证据"}</p><p>{intent.warnings.join(" ")}</p></div>)}
         {aiResult ? <><p>保存新建候选后，可在入箱逐项编辑并确认加入待办。更新和取消建议不在这里新建事项。</p>
           <Button disabled={!bridge || !state || busy || !title.trim() || !aiResult.intents.some(intent => intent.intent === "create")} onClick={() => void act(saveAssistantCandidates)}>保存新建候选到入箱</Button></> : null}

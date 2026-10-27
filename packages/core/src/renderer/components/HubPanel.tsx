@@ -37,7 +37,7 @@ const coverageSentence = (coverage: HubSourceCoverage, gapDetected = false): str
     ? "本轮已覆盖来源报告的范围。"
     : coverage === "partial"
       ? "本轮仅覆盖部分范围，未出现的事项仍保留。"
-      : "覆盖范围尚未确认，不能据此判断没有待办。";
+      : "部分来源还没同步，列表可能不完整。";
   return `${description}${gapDetected ? "检测到数据缺口，缺失事项不会被标记为已移除。" : ""}`;
 };
 const activityLabels = { homework: "作业", quiz: "小测", classroom: "课堂互动" } as const;
@@ -194,7 +194,7 @@ export const HubPanel = ({ hub, bridge, now }: HubPanelProps): JSX.Element => {
           </label>
         </div>
         {items.length > 0 && filteredItems.length === 0 ? <p className="muted">没有符合条件的事项。</p> : null}
-        {items.length === 0 ? <p className="muted">当前没有可显示的事项。请先核对来源覆盖状态。</p> : null}
+        {items.length === 0 ? <p className="muted">没有符合条件的事项。点「核验来源」重新同步。</p> : null}
         <ul className="data-list">
           {visibleItems.map((item) => {
             const target = targets[item.id] ?? "";
@@ -253,7 +253,7 @@ export const HubPanel = ({ hub, bridge, now }: HubPanelProps): JSX.Element => {
       <details className="panel-card" open={!projection || projection.sources.length === 0 || projection.sources.some((source) => source.status !== "ok" || source.coverage !== "complete" || source.gapDetected || source.warnings.length > 0)}>
         <summary>来源状态（{projection?.sources.length ?? 0}）</summary>
         <p className="muted">总体范围：{coverageSentence(projection?.coverage ?? "unknown")}</p>
-        {!projection || projection.sources.length === 0 ? <p className="muted">尚无来源同步记录；没有数据不代表没有事项。</p> : null}
+        {!projection || projection.sources.length === 0 ? <p className="muted">还没有同步过来源。</p> : null}
         {projection?.sources.map((source) => <p className="data-row" key={`${source.connector}:${source.scope}`}>
           <span><strong>{sourceName(source.connector)}</strong> · {scopeName(source.scope)}</span>
           <span className="row-side"><span>{sourceStatusLabels[source.status]} · {coverageLabels[source.coverage]}</span><span>最近成功：{formatTimestamp(source.lastSuccessAt)}</span><span>{coverageSentence(source.coverage, source.gapDetected)}</span>{source.warnings.length > 0 ? <span>来源还有补充提示；请在来源页面核对详情。</span> : null}</span>

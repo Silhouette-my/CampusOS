@@ -366,7 +366,7 @@ const TimetablePanel = ({
             <span>只看短学期</span>
           </label>
         ) : null}
-        <div className="timetable-layout-switch" role="group" aria-label="课表显示方式">
+        <div className="segmented timetable-layout-switch" role="group" aria-label="课表显示方式">
           <button type="button" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}>周网格</button>
           <button type="button" aria-pressed={layout === "list"} onClick={() => setLayout("list")}>列表</button>
         </div>

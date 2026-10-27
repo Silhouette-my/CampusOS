@@ -181,30 +181,7 @@
 
 /* Timetable week grid (plugins/official/academic/src/TimetableGrid.tsx). */
 .timetable-layout-switch {
-  display: inline-flex;
-  gap: 2px;
   margin-left: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper-muted);
-  padding: 2px;
-}
-
-.timetable-layout-switch button {
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  padding: 3px 10px;
-  color: var(--ink-soft);
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-
-.timetable-layout-switch button[aria-pressed="true"] {
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgba(23, 33, 43, 0.08);
 }
 
 .timetable-grid {

@@ -23,7 +23,7 @@ export const ActivityBar = ({
   items,
   onSelect,
   onSearch,
-  searchHotkey = "ctrl+f",
+  searchHotkey = "ctrl+k",
   utility
 }: ActivityBarProps): JSX.Element => {
   const primaryItems = items.filter((item) => item.id !== "settings");

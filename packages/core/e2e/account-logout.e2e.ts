@@ -49,7 +49,7 @@ test("logout keeps local data but reopens an empty onboarding profile", async ()
     expect(await app.evaluate(({ safeStorage }, ciphertext) => safeStorage.decryptString(Buffer.from(ciphertext, "base64")), encryptedBeforeLogout)).toBe("synthetic-profile-secret");
     expect(await app.evaluate(({ app, BrowserWindow }) => BrowserWindow.getAllWindows().every(window => window.webContents.session.storagePath === app.getPath("userData")))).toBe(true);
     expect(app.windows()).toHaveLength(1);
-    await fresh.keyboard.press("Control+f");
+    await fresh.keyboard.press("Control+k");
     await expect(fresh.getByText("Private account fixture", { exact: true })).toHaveCount(0);
     await fresh.screenshot({ path: test.info().outputPath("signed-out-onboarding.png") });
     // The login flow encrypts in the guest process and writes to the verified

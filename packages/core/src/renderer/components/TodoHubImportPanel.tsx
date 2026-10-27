@@ -121,7 +121,7 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
   return <section className="panel-card grid gap-3" aria-labelledby="todohub-import-title">
     <div>
       <h3 id="todohub-import-title">本地聊天候选（TodoHub）</h3>
-      <p className="muted">只读已保存候选。刷新只载入预览；逐项导入后仍需在下方原文中核对并确认，才会加入待办。不会运行扫描或调用 AI。</p>
+      <p className="muted">读取 TodoHub 已保存的聊天候选，逐项导入后在上方核对确认，才会加入待办。</p>
     </div>
     {!accountId ? <p role="status" className="muted">等待当前 CampusOS 账号。</p> : null}
     {error ? <p role="alert" className="panel-error">{error}</p> : null}
