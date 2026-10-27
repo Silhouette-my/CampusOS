@@ -97,7 +97,7 @@ describe("MaterialsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试读取" }));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(2));
     view.rerender(createElement(MaterialsView, { ...props, snapshot }));
-    expect(screen.getByRole("button", { name: "课程资料" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "课程资料" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -186,7 +186,7 @@ describe("MaterialsView", () => {
       snapshot
     }));
 
-    fireEvent.click(screen.getByRole("button", { name: /^下载队列/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^下载/ }));
     expect(screen.getByRole("alert").textContent).toBe("下载失败：HTTP 503");
     expect(screen.getByRole("button", { name: "继续" })).toBeDefined();
 
@@ -219,7 +219,7 @@ describe("MaterialsView", () => {
       snapshot
     }));
 
-    fireEvent.click(screen.getByRole("button", { name: /^下载队列/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^下载/ }));
     fireEvent.click(screen.getByRole("button", { name: "打开" }));
     await waitFor(() => expect(open).toHaveBeenCalledWith("ready-download"));
 
@@ -256,7 +256,7 @@ describe("MaterialsView", () => {
       }
     }));
 
-    fireEvent.click(screen.getByRole("button", { name: /^下载队列/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^下载/ }));
     const queue = screen.getByRole("region", { name: "下载队列" });
     expect(within(queue).getByText("1 个进行中")).toBeTruthy();
     const rows = within(queue).getAllByRole("listitem");
@@ -298,7 +298,7 @@ describe("MaterialsView", () => {
       },
       loading: false, onRefresh: vi.fn(async () => undefined), snapshot
     }));
-    fireEvent.click(screen.getByRole("button", { name: /^下载队列/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^下载/ }));
     fireEvent.click(screen.getByRole("button", { name: "校验本地文件" }));
     expect(await screen.findByText(/本地文件校验通过/)).toBeDefined();
     fireEvent.click(screen.getByRole("checkbox", { name: "完成时播放提示音" }));

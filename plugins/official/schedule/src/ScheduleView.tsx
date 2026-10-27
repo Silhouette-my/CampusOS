@@ -18,6 +18,8 @@ import { AppIcon } from "./AppIcon";
 import { formatDateTime, formatTimeRange } from "./formatters";
 import { ScheduleSettingsDialog } from "./ScheduleSettingsDialog";
 import { Button } from "@/components/ui/button";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
+import { PageHeader } from "@/components/ui/page-header";
 import { useCalendarClock } from "@/hooks/useCalendarClock";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -1064,37 +1066,34 @@ export const ScheduleView = ({
 
   return (
     <section className="page-shell schedule-page" ref={schedulePageRef}>
-      <header className="page-heading schedule-heading">
-        <div>
-          <h1>日程</h1>
-        </div>
-        <div className="schedule-actions">
-          <Button variant="ghost" type="button" disabled={busy} onClick={() => setSettingsOpen(true)}>
-            <AppIcon name="settings" className="size-4 mr-1" />
-            提醒设置
-          </Button>
-          <Button variant="ghost" type="button" disabled={busy || !schedule} onClick={() => setForm(defaultTaskForm(selectedDate))}>
-            新建
-          </Button>
-          <Button variant="ghost" type="button" disabled={busy || !schedule} onClick={() => void exportIcal()}>
-            导出 iCal
-          </Button>
-          <Button variant="ghost" type="button" disabled={busy} onClick={() => void exportMarkdown()}>
-            导出 MD
-          </Button>
-          <Button variant="ghost" type="button" disabled={busy} onClick={() => void exportPng()}>
-            导出图片
-          </Button>
-          <Button
-            variant={deskCalendarRunning ? "destructive" : "default"}
-            type="button"
-            disabled={busy}
-            onClick={() => void toggleDeskCalendar()}
-          >
-            {deskCalendarRunning ? "关闭桌面日历" : "打开桌面日历"}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="日程"
+        actions={
+          <>
+            <Button
+              variant={deskCalendarRunning ? "destructive" : "outline"}
+              size="sm"
+              type="button"
+              disabled={busy}
+              onClick={() => void toggleDeskCalendar()}
+            >
+              {deskCalendarRunning ? "关闭桌面日历" : "桌面日历"}
+            </Button>
+            <Button size="sm" type="button" disabled={busy || !schedule} onClick={() => setForm(defaultTaskForm(selectedDate))}>
+              新建
+            </Button>
+            <OverflowMenu
+              disabled={busy}
+              items={[
+                { id: "reminders", label: "提醒设置", onSelect: () => setSettingsOpen(true) },
+                { id: "ical", label: "导出 iCal", separated: true, disabled: !schedule, onSelect: () => void exportIcal() },
+                { id: "markdown", label: "导出 MD", onSelect: () => void exportMarkdown() },
+                { id: "png", label: "导出图片", onSelect: () => void exportPng() }
+              ]}
+            />
+          </>
+        }
+      />
 
       {error && !form ? <div className="workspace-error-banner" role="alert">{error}</div> : null}
       {notice ? <div className="schedule-notice" role="status">{notice}</div> : null}
@@ -1214,17 +1213,19 @@ export const ScheduleView = ({
                 })}
               </div>
             </div>
-            <div className="schedule-display-group">
-              <span className="schedule-group-label">时间粒度</span>
-              <label className="schedule-step-control">
-                <span className="sr-only">时间粒度</span>
-                <select value={timeStepMinutes} onChange={(event) => setTimeStepMinutes(Number(event.target.value) as 15 | 30 | 60)}>
-                  <option value={15}>15 分</option>
-                  <option value={30}>30 分</option>
-                  <option value={60}>60 分</option>
-                </select>
-              </label>
-            </div>
+            {viewMode === "week" || viewMode === "day" ? (
+              <div className="schedule-display-group">
+                <span className="schedule-group-label">时间粒度</span>
+                <label className="schedule-step-control">
+                  <span className="sr-only">时间粒度</span>
+                  <select value={timeStepMinutes} onChange={(event) => setTimeStepMinutes(Number(event.target.value) as 15 | 30 | 60)}>
+                    <option value={15}>15 分</option>
+                    <option value={30}>30 分</option>
+                    <option value={60}>60 分</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
             <div className="schedule-display-group">
               <span className="schedule-group-label">呈现方式</span>
               <div className="schedule-display-controls" role="group" aria-label="呈现方式">

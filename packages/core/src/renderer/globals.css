@@ -25,7 +25,7 @@
 @import "./styles/settings-panels.css" layer(legacy);
 @import "./styles/update-prompt.css" layer(legacy);
 @import "./styles/empty-states.css" layer(legacy);
-@import "./styles/view-subtabs.css" layer(legacy);
+@import "./styles/page-header.css" layer(legacy);
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "tw-animate-css";

@@ -15,14 +15,9 @@
 /* Consolidated schedule workspace */
 
 .schedule-page {
-  gap: 24px;
+  gap: 20px;
 }
 
-.schedule-heading {
-  align-items: center;
-}
-
-.schedule-actions,
 .schedule-calendar-toolbar,
 .calendar-controls {
   display: flex;

@@ -20,6 +20,7 @@ import { Component as AcademicGradesView } from "./GradesView";
 import { Component as ExamCountdownView } from "./ExamCountdownView";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { PageHeader, PageTabs } from "@/components/ui/page-header";
 
 type AcademicSection = "timetable" | "courses" | "exams" | "grades" | "practice";
 
@@ -672,22 +673,20 @@ const PracticePanel = ({
 
 export const AcademicView = (props: PluginComponentProps): JSX.Element => {
   const [section, setSection] = useState<AcademicSection>("timetable");
+  const term = props.snapshot?.term;
 
   return (
     <section className="module-workspace academic-module-workspace">
-      <nav className="module-tabs" aria-label="学业视图">
-        {academicSections.map((item) => (
-          <button
-            key={item.id}
-            className={section === item.id ? "is-active" : undefined}
-            type="button"
-            aria-pressed={section === item.id}
-            onClick={() => setSection(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <PageHeader
+        title="学业"
+        meta={term ? (
+          <>
+            <strong>{term.label}</strong>
+            {term.phase === "active" && term.currentWeek ? <span>第 {term.currentWeek} 周</span> : null}
+          </>
+        ) : undefined}
+        tabs={<PageTabs label="学业视图" value={section} onChange={setSection} items={academicSections} />}
+      />
 
       {section === "timetable" ? <TimetablePanel {...props} /> : null}
       {section === "courses" ? <CourseCatalogPanel {...props} /> : null}

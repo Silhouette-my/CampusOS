@@ -29,19 +29,6 @@
 }
 
 @media (max-width: 620px) {
-  .schedule-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .schedule-actions {
-    width: 100%;
-  }
-
-  .schedule-actions .text-button {
-    flex: 1;
-  }
-
   .schedule-calendar-toolbar {
     min-width: 700px;
     align-items: flex-start;

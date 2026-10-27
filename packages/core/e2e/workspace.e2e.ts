@@ -155,7 +155,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
     }).toBeGreaterThan(0);
     // AI connection is configured in the AI assistant view's 设置 tab.
     await page.getByRole("button", { name: "AI 助手" }).click();
-    await page.getByLabel("AI 助手视图").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("AI 助手视图").getByRole("tab", { name: "模型设置" }).click();
     await expect(page.getByRole("heading", { name: "模型连接" })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("assistant-settings-desktop.png"),
@@ -183,7 +183,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
     await page.getByRole("button", { name: "测试连接" }).click();
     await expect(page.getByText(/结构化能力可用/)).toBeVisible();
     await page.getByRole("button", { name: "保存设置" }).click();
-    await page.getByLabel("AI 助手视图").getByRole("button", { name: "消息" }).click();
+    await page.getByLabel("AI 助手视图").getByRole("tab", { name: "提取日程" }).click();
 
     await expect(page.getByRole("heading", { name: "AI 助手" })).toBeVisible();
     const assistantMessage = "Submit report by Aug 20 at 20:00. Review meeting Aug 21 from 10:00 to 11:00 in Room 101.";
@@ -209,7 +209,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
     await page.setViewportSize({ width: 1440, height: 960 });
 
     await page.getByLabel("主导航").getByRole("button", { name: "AI 助手" }).click();
-    await page.getByLabel("AI 助手视图").getByRole("button", { name: "设置" }).click();
+    await page.getByLabel("AI 助手视图").getByRole("tab", { name: "模型设置" }).click();
     await expect(page.locator(".settings-fields").getByLabel("模型").last()).toHaveValue("fixture-model");
     await expect(page.getByRole("button", { name: "测试连接" })).toBeEnabled();
     await expectNoRootOverflow(page);
@@ -218,7 +218,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
     for (const label of ["课表", "课程", "考试", "成绩", "素拓"]) {
       await expect(page.getByRole("button", { name: label, exact: true })).toBeVisible();
     }
-    await page.getByRole("button", { name: "成绩", exact: true }).click();
+    await page.getByRole("tab", { name: "成绩", exact: true }).click();
     await expect(page.getByRole("heading", { name: "学业成绩" })).toBeVisible();
     await expect(page.getByLabel(/权重/)).toHaveCount(0);
     await settleView(page);
@@ -243,8 +243,8 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
     });
 
     await page.getByLabel("主导航").getByRole("button", { name: "资料" }).click();
-    await expect(page.getByRole("button", { name: "课程资料", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "下载队列", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "课程资料", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^下载/ })).toBeVisible();
     await page.evaluate(async () => {
       await window.campusos?.lifecycle.save({ notificationEnabled: true });
       const state = window as unknown as { downloadCompletionSoundEvents: number };
@@ -274,7 +274,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
       (await window.campusos?.downloads.list())?.[0]?.targetPath
     );
     expect(completedDownloadPath).toBeTruthy();
-    await page.getByRole("button", { name: /^下载队列/ }).click();
+    await page.getByRole("tab", { name: /^下载/ }).click();
     await expect(page.getByText("e2e-completed.pdf", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "打开" })).toBeVisible();
     await expect(page.getByRole("button", { name: "在文件夹中显示" })).toBeVisible();
@@ -285,7 +285,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
       fullPage: true
     });
     await page.getByRole("button", { name: "清空记录" }).click();
-    await expect(page.getByText("下载队列为空。")).toBeVisible();
+    await expect(page.getByText("还没有下载任务。")).toBeVisible();
     await expect(page.getByText("已清空 1 条下载任务。")).toBeVisible();
     await expect(readFile(completedDownloadPath!, "utf8")).resolves.toBe(
       downloadPayload.toString("utf8")
@@ -331,7 +331,7 @@ test("validates the complete fixture-backed workspace at desktop and narrow widt
 
     await page.setViewportSize({ width: 820, height: 900 });
     await page.getByLabel("主导航").getByRole("button", { name: "学业" }).click();
-    await page.getByRole("button", { name: "成绩", exact: true }).click();
+    await page.getByRole("tab", { name: "成绩", exact: true }).click();
     await expect(page.getByRole("heading", { name: "学业成绩" })).toBeVisible();
     await expect(page.getByLabel(/权重/)).toHaveCount(0);
     await settleView(page);

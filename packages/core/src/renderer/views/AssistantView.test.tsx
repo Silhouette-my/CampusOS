@@ -96,7 +96,7 @@ describe("AssistantView", () => {
     const assistant = createAssistantBridge();
     render(createElement(AssistantView, { ...baseProps, assistant }));
     await waitFor(() => expect(assistant.loadSettings).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    fireEvent.click(screen.getByRole("tab", { name: "模型设置" }));
     fireEvent.click(screen.getByRole("button", { name: "发现模型" }));
     await waitFor(() => expect(assistant.discoverModels).toHaveBeenCalledWith(expect.objectContaining({ provider: "openai", baseUrl: settings.baseUrl })));
     fireEvent.change(screen.getByLabelText("可用模型"), { target: { value: "discovered-model" } });

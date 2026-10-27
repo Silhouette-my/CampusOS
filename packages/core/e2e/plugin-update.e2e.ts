@@ -159,7 +159,7 @@ test("updates a signed campusmod through a real local feed and preserves it on d
     await page.waitForLoadState("domcontentloaded");
     await prepareFixtureWorkspace(page);
     await page.locator('[data-activity-id="extensions"]').click();
-    await page.getByRole("button", { name: "检查插件更新" }).click();
+    await page.getByRole("button", { name: "检查更新", exact: true }).click();
     await expect(page.getByText("Update Fixture · v2.0.0", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "允许后台更新" }).click();
     await expect.poll(async () => (await page.evaluate(async () => window.campusos?.plugins.loadPackages()))?.packages.find((pkg) => pkg.manifest.id === pluginId)?.manifest.version).toBe("2.0.0");
@@ -174,7 +174,7 @@ test("updates a signed campusmod through a real local feed and preserves it on d
       updates: [{ ...activeFeed.updates[0], version: failed.manifest.version, packageSha256: "0".repeat(64), manifest: failed.manifest }]
     };
     await page.getByRole("button", { name: "扩展" }).click();
-    await page.getByRole("button", { name: "检查插件更新" }).click();
+    await page.getByRole("button", { name: "检查更新", exact: true }).click();
     await expect(page.getByText("Update Fixture · v3.0.0", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "允许后台更新" }).click();
     await expect(page.getByRole("alert")).toContainText("摘要");

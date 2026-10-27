@@ -15,6 +15,7 @@ import {
 } from "../lib/formatters";
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
+import { PageHeader } from "../components/ui/page-header";
 import {
   exportElementAsPng,
   exportViewAsMarkdown
@@ -46,6 +47,13 @@ const pageDateFormatter = new Intl.DateTimeFormat("zh-CN", {
   day: "numeric",
   weekday: "long"
 });
+
+const termPhaseLabel = (term: CampusWorkspaceSnapshot["term"]): string => {
+  if (term.phase === "active") return term.currentWeek ? `第 ${term.currentWeek} 周` : "学期进行中";
+  if (term.phase === "upcoming") return "未开始";
+  if (term.phase === "unavailable") return "校历不可用";
+  return term.currentWeek ? `第 ${term.currentWeek} 周 · 开发数据` : "开发数据";
+};
 
 const priorityLabelMap: Record<CampusPriority, string> = {
   routine: "常规",
@@ -116,12 +124,7 @@ const groupDeadlines = (deadlines: CampusDeadline[], nowMs: number): DeadlineGro
 
 const DashboardSkeleton = (): JSX.Element => (
   <section className="page-shell" aria-busy="true" aria-label="正在加载总览">
-    <header className="page-heading">
-      <div>
-        <Skeleton className="h-9 w-28" />
-        <Skeleton className="mt-3 h-4 w-40" />
-      </div>
-    </header>
+    <PageHeader title="总览" meta={<Skeleton className="h-4 w-40" />} />
     <div className="dashboard-layout">
       <div className="content-section">
         <Skeleton className="h-5 w-24" />
@@ -194,12 +197,8 @@ export const DashboardView = ({
       <DashboardSkeleton />
     ) : (
       <section className="page-shell">
-        <header className="page-heading">
-          <div>
-            <h1>总览</h1>
-          </div>
-        </header>
-        <div className="quiet-empty-state">暂无数据</div>
+        <PageHeader title="总览" />
+        <div className="quiet-empty-state">还没有同步数据，到设置里登录后会自动同步。</div>
       </section>
     );
   }
@@ -315,46 +314,38 @@ export const DashboardView = ({
 
   return (
     <section className="page-shell" ref={pageRef}>
-      <header className="page-heading">
-        <div>
-          <h1>总览</h1>
-          <p>{pageDateFormatter.format(currentDate)}</p>
-        </div>
-        <div className="term-context">
-          <strong>{snapshot.term.label}</strong>
-          <span>
-            {snapshot.term.phase === "active" && snapshot.term.currentWeek
-              ? `第 ${snapshot.term.currentWeek} 周`
-              : snapshot.term.phase === "active"
-                ? "学期进行中"
-              : snapshot.term.phase === "upcoming"
-                ? "未开始"
-                : snapshot.term.phase === "unavailable"
-                  ? "校历不可用"
-                  : snapshot.term.currentWeek
-                    ? `第 ${snapshot.term.currentWeek} 周 · 开发数据`
-                    : "开发数据"}
-          </span>
-        </div>
-        <div className="schedule-actions">
-          <Button
-            variant="ghost"
-            type="button"
-            disabled={exportBusy}
-            onClick={() => void exportMarkdown()}
-          >
-            导出 MD
-          </Button>
-          <Button
-            variant="ghost"
-            type="button"
-            disabled={exportBusy}
-            onClick={() => void exportPng()}
-          >
-            导出图片
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="总览"
+        meta={
+          <>
+            <span>{pageDateFormatter.format(currentDate)}</span>
+            <strong>{snapshot.term.label}</strong>
+            <span>{termPhaseLabel(snapshot.term)}</span>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void exportMarkdown()}
+            >
+              导出 MD
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void exportPng()}
+            >
+              导出图片
+            </Button>
+          </>
+        }
+      />
       {exportError ? (
         <p className="error-copy" role="alert">{exportError}</p>
       ) : null}
@@ -367,7 +358,7 @@ export const DashboardView = ({
           </header>
 
           {courses.length === 0 && todayDeadlines.length === 0 ? (
-            <div className="quiet-empty-state quiet-empty-compact">今日暂无课程安排</div>
+            <div className="quiet-empty-state quiet-empty-compact">今天没有课</div>
           ) : (
             <ol className="course-timeline">
               {courses.map((course) => {
@@ -424,17 +415,17 @@ export const DashboardView = ({
 
           {retainedDegradedAt ? (
             <p className="todo-omitted-note" role="status">
-              本轮数据源降级未返回事件，当前显示 {formatDateTime(retainedDegradedAt)} 抓取的数据。
+              这次同步没拿到新数据，显示的是 {formatDateTime(retainedDegradedAt)} 的结果。
             </p>
           ) : null}
           {omittedCalendarItems > 0 ? (
             <p className="todo-omitted-note" role="status">
-              另有 {omittedCalendarItems} 项缺少可信时间，未写入日历。
+              另有 {omittedCalendarItems} 项没有明确时间，未放进日历。
             </p>
           ) : null}
 
           {deadlines.length === 0 ? (
-            <div className="quiet-empty-state quiet-empty-compact">暂无待办</div>
+            <div className="quiet-empty-state quiet-empty-compact">近期没有待办</div>
           ) : (
             groupDeadlines(deadlines, now).map((group) => {
               if (group.items.length === 0) return null;

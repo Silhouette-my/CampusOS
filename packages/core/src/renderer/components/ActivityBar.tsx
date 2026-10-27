@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ActivityItemId } from "@campusos/shared";
 import { AppIcon, type AppIconName } from "./AppIcon";
 import campusIcon from "../../../../../build/icon.svg";
@@ -11,13 +12,16 @@ interface ActivityBarProps {
   }>;
   onSelect: (id: ActivityItemId) => void;
   onSearch: () => void;
+  /** 侧栏底部、设置上方的附加入口（通知中心）。 */
+  utility?: ReactNode;
 }
 
 export const ActivityBar = ({
   activeView,
   items,
   onSelect,
-  onSearch
+  onSearch,
+  utility
 }: ActivityBarProps): JSX.Element => {
   const primaryItems = items.filter((item) => item.id !== "settings");
   const settingsItem = items.find((item) => item.id === "settings");
@@ -54,9 +58,10 @@ export const ActivityBar = ({
         {primaryItems.map(renderItem)}
       </nav>
 
-      {settingsItem ? (
+      {settingsItem || utility ? (
         <nav className="utility-navigation" aria-label="应用设置">
-          {renderItem(settingsItem)}
+          {utility}
+          {settingsItem ? renderItem(settingsItem) : null}
         </nav>
       ) : null}
     </aside>

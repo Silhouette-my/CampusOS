@@ -17,6 +17,7 @@ import {
 import { AssistantModelFields } from "./AssistantModelFields";
 import { AI_ASSISTANT_PROVIDER_OPTIONS } from "./prompt";
 import { Button } from "@/components/ui/button";
+import { PageHeader, PageTabs } from "@/components/ui/page-header";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -173,20 +174,38 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
     finally { setBusy(null); }
   };
 
+
+  const togglePet = (): void => {
+    if (!desktopPet) return;
+    setPetBusy(true);
+    void (petEnabled ? desktopPet.saveSettings({ enabled: false }) : desktopPet.show())
+      .then(() => desktopPet.getState())
+      .then((state) => setPetEnabled(state.settings.enabled))
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "桌面助手切换失败。"))
+      .finally(() => setPetBusy(false));
+  };
   return (
     <section className="page-shell assistant-page">
-      <header className="page-heading assistant-heading">
-        <div><h1>AI 助手</h1><p>把群聊消息整理成可确认的日程事项。</p></div>
-        <nav className="module-tabs" aria-label="AI 助手视图">
-          <button type="button" className={section === "message" ? "is-active" : undefined} aria-pressed={section === "message"} onClick={() => setSection("message")}>消息</button>
-          <button type="button" className={section === "settings" ? "is-active" : undefined} aria-pressed={section === "settings"} onClick={() => setSection("settings")}>设置</button>
-        </nav>
-      </header>
+      <PageHeader
+        title="AI 助手"
+        actions={desktopPet ? (
+          <Button variant={petEnabled ? "destructive" : "outline"} size="sm" type="button" disabled={busy !== null || petBusy} onClick={togglePet}>
+            {petEnabled ? "关闭桌面助手" : "启动桌面助手"}
+          </Button>
+        ) : undefined}
+        tabs={
+          <PageTabs
+            label="AI 助手视图"
+            value={section}
+            onChange={setSection}
+            items={[{ id: "message", label: "提取日程" }, { id: "settings", label: "模型设置" }]}
+          />
+        }
+      />
       {error ? <p className="workspace-error-banner" role="alert">{error}</p> : null}
       {notice ? <p className="schedule-notice" role="status">{notice}</p> : null}
       {section === "settings" ? (
         <div className="space-y-6">
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">此配置仅用于 AI 助手，与早报、校园资讯的 AI 配置独立。</p>
           <section aria-labelledby="assistant-model-heading" className="space-y-4">
             <div className="flex items-baseline justify-between gap-3">
               <h2 id="assistant-model-heading" className="text-base font-semibold leading-7">模型连接</h2>
@@ -194,7 +213,7 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
             </div>
             <div className="settings-fields"><AssistantModelFields apiKey={apiKey} configured={settings?.configured === true} provider={provider} baseUrl={baseUrl} model={model} modelOptions={discoveredModels} onApiKeyChange={setApiKey} onProviderChange={(value) => { setProvider(value); setDiscoveredModels([]); }} onBaseUrlChange={(value) => { setBaseUrl(value); setDiscoveredModels([]); }} onModelChange={setModel} onClearKey={() => void clearSettings()} /></div>
             {discoveredModels.length ? <label className="grid gap-1.5"><span className="text-xs leading-5 text-muted-foreground">可用模型</span><select aria-label="可用模型" className="h-9 rounded-md border border-input bg-transparent px-3 text-sm" value={discoveredModels.includes(model) ? model : ""} onChange={(event) => { if (event.target.value) setModel(event.target.value); }}><option value="">请选择</option>{discoveredModels.map((candidate) => <option key={candidate} value={candidate}>{candidate}</option>)}</select></label> : null}
-            <p className="text-xs leading-5 text-muted-foreground">输入和粘贴不会自动上传；只有解析或连接测试会把请求发送到上面选定的服务商。API Key 由系统安全存储加密。</p>
+            <p className="text-xs leading-5 text-muted-foreground">API Key 加密保存在本机。</p>
             <div className="settings-actions">
               <Button variant="outline" type="button" disabled={!assistant || (!apiKey.trim() && !settings?.configured) || !model.trim() || !baseUrl.trim() || busy !== null} onClick={() => void testConnection()}>{busy === "test-connection" ? "正在测试" : "测试连接"}</Button>
               <Button variant="outline" type="button" disabled={!assistant || (!apiKey.trim() && !settings?.configured) || !baseUrl.trim() || busy !== null} onClick={() => void discoverModels()}>{busy === "discover-models" ? "正在发现" : "发现模型"}</Button>
@@ -205,20 +224,13 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
       ) : (
         <div className="assistant-layout">
           <section className="assistant-input-panel" aria-label="消息输入">
+            {!settings?.configured ? <div className="assistant-setup-notice" role="status"><span>还没连接模型，连接后才能解析消息。</span><Button size="sm" type="button" onClick={() => setSection("settings")}>去连接</Button></div> : null}
             <Label htmlFor="assistant-message">粘贴消息</Label>
-            <Textarea id="assistant-message" className="min-h-[220px]" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="粘贴需要安排到日程的群聊消息" />
-            {desktopPet ? <div className="assistant-time-context"><div className="assistant-time-copy"><span>桌面助手</span><p>把文字或图片拖给桌宠，在这里核对解析结果。</p></div><Button variant={petEnabled ? "destructive" : "outline"} type="button" disabled={busy !== null || petBusy} onClick={() => {
-              setPetBusy(true);
-              void (petEnabled ? desktopPet.saveSettings({ enabled: false }) : desktopPet.show())
-                .then(() => desktopPet.getState())
-                .then((state) => setPetEnabled(state.settings.enabled))
-                .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "桌面助手切换失败。"))
-                .finally(() => setPetBusy(false));
-            }}>{petEnabled ? "关闭桌面助手" : "启动桌面助手"}</Button></div> : null}
+            <Textarea id="assistant-message" className="min-h-[220px]" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="群聊、邮件、通知原文都可以" />
             <div className="assistant-time-context">
               <div className="assistant-time-copy">
                 <Label htmlFor="assistant-sent-at">消息发送时间</Label>
-                <p>消息里有“明天、下周五”时填写；没有相对日期可以留空。</p>
+                <p>用来推算“明天”“下周五”这类日期。</p>
               </div>
               <div className="assistant-time-control">
                 <Input id="assistant-sent-at" type="datetime-local" value={sourceSentAt} onChange={(event) => setSourceSentAt(event.target.value)} />
@@ -226,7 +238,7 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
                 {sourceSentAt ? <Button variant="ghost" type="button" onClick={() => setSourceSentAt("")}>清除</Button> : null}
               </div>
             </div>
-            <div className="assistant-actions"><Button type="button" disabled={!assistant || !settings?.configured || !message.trim() || busy !== null} onClick={() => void parse()}>{busy === "parse" ? "AI 正在解析" : "交给 AI 解析"}</Button>{!settings?.configured ? <Button variant="ghost" type="button" onClick={() => setSection("settings")}>先配置 AI 连接</Button> : null}</div>
+            <div className="assistant-actions"><Button type="button" disabled={!assistant || !settings?.configured || !message.trim() || busy !== null} onClick={() => void parse()}>{busy === "parse" ? "AI 正在解析" : "交给 AI 解析"}</Button></div>
           </section>
           <section className="assistant-draft-panel" aria-label="提取结果">
             <header className="section-heading"><div><h2>{academicResult ? "数据问答" : "待确认事项"}</h2></div>{academicResult ? <span className="assistant-mode-badge">只读本地数据</span> : extraction ? <span className="assistant-confidence">{extraction.intents.length} 个待确认事项</span> : null}</header>
@@ -237,10 +249,10 @@ export const AssistantView = ({ snapshot, schedule, assistant, desktopPet, navig
                   <p className="assistant-academic-answer">{academicResult.answer}</p>
                   {academicResult.evidence.length ? <div className="assistant-evidence-block"><strong className="assistant-evidence-title">证据引用</strong><ul className="assistant-evidence-sources">{academicResult.evidence.map((item) => <li key={item.capability}><span className="assistant-evidence-source">{item.label}<time dateTime={item.capturedAt}> · {new Date(item.capturedAt).toLocaleString("zh-CN", { hour12: false })}</time></span>{item.values?.length ? <span className="assistant-evidence-list">{item.values.map((value) => <mark key={value}>{value}</mark>)}</span> : null}</li>)}</ul></div> : null}
                 </>}
-                <p className="assistant-quiet-copy">数据问答只读取本地课表、成绩、考试与日程；可以继续追问，也可以问普通日程问题切回通用模式。</p>
+                <p className="assistant-quiet-copy">基于本地课表、成绩、考试和日程回答，可以继续追问。</p>
               </div>
             ) : extraction?.unresolvedQuestions.length ? <div className="assistant-warning-block"><strong>需要补充</strong>{extraction.unresolvedQuestions.map((question) => <p key={question}>{question}</p>)}</div> : null}
-            {!extraction && !academicResult ? <div className="quiet-empty-state">AI 返回的多个候选事项会显示在这里，确认后才会写入日程。</div> : extraction && editable.length === 0 ? <div className="quiet-empty-state">没有识别出可确认的日程事项。</div> : extraction ? <div className="assistant-candidate-list">{editable.map((item) => {
+            {!extraction && !academicResult ? <div className="quiet-empty-state">提取出的事项会列在这里，逐条确认后才写入日程。</div> : extraction && editable.length === 0 ? <div className="quiet-empty-state">没有识别出可确认的日程事项。</div> : extraction ? <div className="assistant-candidate-list">{editable.map((item) => {
               const original = extraction.intents.find((candidate) => candidate.id === item.id);
               const evidence = original ? [original.title, original.description, original.deadlineAt, original.startAt, original.endAt, original.durationMinutes, original.location, original.courseName].flatMap((field) => field.evidence ? [field.evidence.text] : []) : [];
               return <article className="assistant-candidate" key={item.id}>

@@ -12,16 +12,6 @@
  * Extensions list and registry issue notices. These rules sit here in cascade order, ahead of the package and extension blocks.
  */
 
-.extension-list {
-  border-top: 1px solid var(--line-strong);
-}
-
-.extension-heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
 .extension-registry-issues {
   display: grid;
   gap: 5px;

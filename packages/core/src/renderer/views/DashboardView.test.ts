@@ -96,7 +96,7 @@ describe("DashboardView", () => {
     }));
 
     expect(screen.getByRole("heading", { name: "今日事项预览" })).toBeDefined();
-    expect(screen.getByText("今日暂无课程安排")).toBeDefined();
+    expect(screen.getByText("今天没有课")).toBeDefined();
   });
 
   it("does not expose a mock marker when an active term has no week number", () => {
@@ -141,14 +141,14 @@ describe("DashboardView", () => {
       loading: false,
       snapshot: withOmissions
     }));
-    expect(screen.getByText("另有 3 项缺少可信时间，未写入日历。")).toBeDefined();
+    expect(screen.getByText("另有 3 项没有明确时间，未放进日历。")).toBeDefined();
     unmount();
 
     render(createElement(DashboardView, {
       loading: false,
       snapshot: createUpcomingSnapshot()
     }));
-    expect(screen.queryByText(/缺少可信时间/)).toBeNull();
+    expect(screen.queryByText(/没有明确时间/)).toBeNull();
   });
 
   it("says which day the retained data came from when a source is degraded", () => {
@@ -166,7 +166,7 @@ describe("DashboardView", () => {
 
     render(createElement(DashboardView, { loading: false, snapshot: degraded }));
 
-    expect(screen.getByText(/本轮数据源降级未返回事件，当前显示/)).toBeDefined();
+    expect(screen.getByText(/这次同步没拿到新数据，显示的是/)).toBeDefined();
   });
 
   it("keeps a stable hook order when the snapshot transitions from loading to ready", () => {

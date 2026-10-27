@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageHeader } from "../components/ui/page-header";
 import type { DiagnosticSnapshot, HealthViewSnapshot } from "../../shared/diagnosticBridge";
 import type {
   CampusAppInfo,
@@ -257,11 +258,7 @@ export const SettingsView = ({
 
   return (
     <section className="page-shell settings-page">
-      <header className="page-heading">
-        <div>
-          <h1>设置</h1>
-        </div>
-      </header>
+      <PageHeader title="设置" />
 
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="设置分类">

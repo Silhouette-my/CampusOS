@@ -9,26 +9,8 @@
  * rules between parts only through scripts/peel-css-module.mjs, which rebuilds the
  * ordered rule lines and verifies they are unchanged before it writes anything.
  *
- * Shell media query for the 920px breakpoint: the app shell rows, the in-flow notification centre and the main pane.
+ * Shell media query notes for the 920px breakpoint.
  */
 
-/* Narrow navigation can wrap or scroll as modules change. Keep notifications
- * in document flow instead of guessing the navigation's height with offsets. */
-@media (max-width: 920px) {
-  .app-shell {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
-
-  .notification-center {
-    position: relative;
-    top: auto;
-    right: auto;
-    grid-row: 2;
-    justify-self: end;
-    margin: 12px 24px 0;
-  }
-
-  .main-pane {
-    grid-row: 3;
-  }
-}
+/* The notification trigger lives in the navigation rail's utility row, so the
+ * narrow shell no longer needs an extra grid row for it. */

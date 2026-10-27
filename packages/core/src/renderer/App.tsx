@@ -346,8 +346,8 @@ export const App = (): JSX.Element => {
         items={activityItems}
         onSelect={setActiveView}
         onSearch={() => setSearchOpen(true)}
+        utility={<NotificationCenter />}
       />
-      <NotificationCenter />
       <UpdatePrompt />
       <main id="main-content" className="main-pane">
         {workspace.error ? (

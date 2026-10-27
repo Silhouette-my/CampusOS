@@ -11,10 +11,6 @@
   gap: 24px;
 }
 
-.assistant-heading {
-  align-items: center;
-}
-
 .assistant-settings {
   width: min(680px, 100%);
   border-top: 1px solid var(--line-strong);
@@ -25,8 +21,6 @@
   display: grid;
   grid-template-columns: minmax(280px, 0.7fr) minmax(420px, 1.3fr);
   gap: 24px;
-  border-top: 1px solid var(--line-strong);
-  padding-top: 20px;
 }
 
 .assistant-input-panel,
@@ -178,6 +172,19 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.assistant-setup-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-wash);
+  padding: 8px 10px 8px 14px;
+  color: var(--ink);
+  font-size: 0.8125rem;
 }
 
 .assistant-actions {

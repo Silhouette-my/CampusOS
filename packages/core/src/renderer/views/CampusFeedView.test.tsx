@@ -378,8 +378,8 @@ describe("campus-feed view (第2层 三视图与分节折叠)", () => {
     });
     const view = render(createElement(CampusFeedView, { ...baseProps, campusFeed: feed }));
     expect(await view.findByText("迎新通知")).toBeTruthy();
-    expect(await view.findByText("欢迎使用校园资讯")).toBeTruthy();
-    expect(view.getByRole("button", { name: "定制偏好" })).toBeTruthy();
-    expect(view.getByRole("button", { name: "暂不定制" })).toBeTruthy();
+    expect(await view.findByText("按学院和兴趣挑选信息源，推送会更准。")).toBeTruthy();
+    expect(view.getByRole("button", { name: "选择学院与兴趣" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "关闭" })).toBeTruthy();
   });
 });

@@ -154,17 +154,6 @@
     padding: 24px 18px 38px;
   }
 
-  .page-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .extension-heading-actions {
-    width: 100%;
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
   .package-review > header {
     flex-direction: column;
   }

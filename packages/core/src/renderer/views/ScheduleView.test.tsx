@@ -553,7 +553,8 @@ describe("schedule event ranges", () => {
         schedule: createSchedule()
       }));
       await screen.findAllByText("Read notes");
-      fireEvent.click(screen.getByRole("button", { name: "导出 MD" }));
+      fireEvent.click(screen.getByRole("button", { name: "更多" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "导出 MD" }));
 
       await waitFor(() => {
         expect(save).toHaveBeenCalledTimes(1);
@@ -575,6 +576,8 @@ describe("schedule event ranges", () => {
       schedule: createSchedule()
     }));
 
+    expect(screen.queryByLabelText("时间粒度")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "日视图" }));
     const stepSelect = screen.getByLabelText("时间粒度") as HTMLSelectElement;
     expect(stepSelect.value).toBe("30");
     fireEvent.change(stepSelect, { target: { value: "15" } });

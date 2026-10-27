@@ -1,0 +1,179 @@
+/*
+ * Unified page header (components/ui/page-header.tsx).
+ *
+ * Imported by globals.css inside the `legacy` layer, after empty-states.css.
+ * One title size, one tab style and one action slot for every page, so modules
+ * stop shipping their own headings and segmented controls. Also owns the
+ * App-level `.view-subtabs` row so both tab rows look identical.
+ */
+
+.page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.page-header.has-tabs {
+  padding-bottom: 0;
+}
+
+.page-header-row {
+  display: flex;
+  min-height: 34px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.page-header h1 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.page-header-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-faint);
+  font-size: 0.8125rem;
+}
+
+.page-header-meta strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.page-tabs,
+.view-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-bottom: -1px;
+}
+
+.page-tab,
+.view-subtab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 6px 0 9px;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.page-tab:hover,
+.view-subtab:hover {
+  color: var(--ink);
+}
+
+.page-tab.is-active,
+.view-subtab.is-active {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.page-tab:focus-visible,
+.view-subtab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.page-tab-count {
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* App-level subtabs sit above a plugin's own PageHeader: keep them flush with it. */
+.view-subtabs {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Overflow menu (components/ui/overflow-menu.tsx) for low-frequency header actions. */
+.overflow-menu {
+  position: relative;
+}
+
+.overflow-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: grid;
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--notification-panel-bg);
+  box-shadow: var(--shadow-elevated);
+}
+
+.overflow-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 10px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overflow-menu-item:hover:not(:disabled),
+.overflow-menu-item:focus-visible {
+  background: var(--paper-deep);
+  outline: none;
+}
+
+.overflow-menu-item:disabled {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+.overflow-menu-item.is-separated {
+  margin-top: 5px;
+  position: relative;
+}
+
+.overflow-menu-item.is-separated::before {
+  position: absolute;
+  top: -3px;
+  right: 4px;
+  left: 4px;
+  border-top: 1px solid var(--line);
+  content: "";
+}
+
+.overflow-menu-item svg {
+  width: 15px;
+  height: 15px;
+  color: var(--ink-soft);
+}

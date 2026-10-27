@@ -23,9 +23,6 @@
   --warning-wash: #fdf6ed;
   --success: #356b57;
   --success-wash: #e5f0ea;
-  --brand-gradient: radial-gradient(circle at 88% -8%, rgba(49, 95, 142, 0.08), transparent 30rem),
-    linear-gradient(150deg, #fbfcfa 0%, var(--paper-muted) 100%);
-  --dot-opacity: 0.16;
   --card-bg: rgba(255, 255, 255, 0.86);
   /* 通知中心弹层专用：完全不透明，避免背景过浅/泛白（见 styles.css .notification-popover） */
   --notification-panel-bg: #ffffff;
@@ -49,9 +46,6 @@
   --warning-wash: #2c2218;
   --success: #5e9c7c;
   --success-wash: #1a2c22;
-  --brand-gradient: radial-gradient(circle at 88% -8%, rgba(91, 143, 199, 0.12), transparent 30rem),
-    linear-gradient(150deg, #1e242c 0%, var(--paper-muted) 100%);
-  --dot-opacity: 0.08;
   --card-bg: rgba(30, 36, 44, 0.92);
   --notification-panel-bg: #1e242c;
 }
@@ -74,29 +68,18 @@
   --warning-wash: #221100;
   --success: #55cc55;
   --success-wash: #002200;
-  --brand-gradient: linear-gradient(150deg, #0a0a0a 0%, #000000 100%);
-  --dot-opacity: 0;
   --card-bg: rgba(10, 10, 10, 0.95);
   --notification-panel-bg: #0a0a0a;
 }
 
-/* Override body background to use theme token */
+/* Plain theme paper behind the app: no gradient or dot texture. */
 body {
-  background: var(--brand-gradient);
+  background: var(--paper);
 }
 
-body::before {
-  opacity: var(--dot-opacity);
-}
-
-/* Navigation rail, settings form backgrounds */
+/* Navigation rail: one step darker than the content paper in every theme. */
 .navigation-rail {
-  background: rgba(248, 249, 247, 0.8);
-}
-
-[data-theme="dark"] .navigation-rail,
-[data-theme="high-contrast"] .navigation-rail {
-  background: rgba(26, 31, 38, 0.9);
+  background: var(--paper-muted);
 }
 
 [data-theme="high-contrast"] .nav-item.is-active {

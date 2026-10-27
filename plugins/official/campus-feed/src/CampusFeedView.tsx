@@ -8,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   Rss,
-  Settings2,
   X
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +16,7 @@ import { extractMeetingNumber } from "@campusos/shared";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PageHeader, PageTabs } from "@/components/ui/page-header";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -398,30 +398,24 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
   const failedSources = Object.entries(snapshot?.health ?? {}).filter(([id, health]) => enabledSources.some((source) => source.id === id) && !["ok", "empty"].includes(health.status));
 
   return (
-    <section className="mx-auto w-full max-w-5xl px-1 pb-10 sm:px-2">
-      <Toaster position="top-right" />
-      <header className="mb-8 pb-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-3xl font-semibold leading-10 text-foreground sm:text-4xl sm:leading-12">校园资讯</h1>
-          </div>
-          <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-end">
-            <div className="flex gap-1 rounded-lg border border-border bg-muted/60 p-1" role="tablist" aria-label="校园资讯视图">
-              <Button size="sm" variant={tab === "feed" ? "default" : "ghost"} role="tab" aria-selected={tab === "feed"} onClick={() => setTab("feed")}>资讯</Button>
-              <Button size="sm" variant={tab === "sources" ? "default" : "ghost"} role="tab" aria-selected={tab === "sources"} onClick={() => setTab("sources")}>订阅</Button>
-              <Button size="sm" variant={tab === "settings" ? "default" : "ghost"} role="tab" aria-selected={tab === "settings"} onClick={() => setTab("settings")}><Settings2 className="size-3.5" aria-hidden="true" />设置</Button>
-            </div>
-          </div>
-        </div>
-      </header>
+    <section className="page-shell campus-feed-page pb-10">
+      <PageHeader
+        title="校园资讯"
+        tabs={
+          <PageTabs
+            label="校园资讯视图"
+            value={tab}
+            onChange={setTab}
+            items={[{ id: "feed", label: "资讯" }, { id: "sources", label: "订阅" }, { id: "settings", label: "设置" }]}
+          />
+        }
+      />
 
-      {snapshot?.preferences?.onboarding === "pending" && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
-          <div>
-            <p className="text-sm font-medium text-foreground">欢迎使用校园资讯</p>
-            <p className="text-xs text-muted-foreground mt-0.5">选择你的身份与感兴趣的学院、部门，获得更精准的官方通知与活动推送。</p>
-          </div>
+      {tab === "feed" && snapshot?.preferences?.onboarding === "pending" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary/5 px-4 py-2.5">
+          <p className="text-sm text-foreground">按学院和兴趣挑选信息源，推送会更准。</p>
           <div className="flex items-center gap-2">
+            <Button size="sm" onClick={() => setPreferencesOpen(true)}>选择学院与兴趣</Button>
             <Button size="sm" variant="ghost" onClick={async () => {
               if (feed) {
                 const next = await feed.savePreferences({
@@ -431,13 +425,12 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
                 });
                 updateSnapshot(next);
               }
-            }}>暂不定制</Button>
-            <Button size="sm" variant="outline" onClick={() => setPreferencesOpen(true)}>定制偏好</Button>
+            }}>关闭</Button>
           </div>
         </div>
       )}
-      {snapshot?.preferences?.onboarding === "existing" && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">已有订阅已保留。选择身份和兴趣，可以找到更多相关官网。</p><Button size="sm" variant="outline" onClick={() => setPreferencesOpen(true)}>完善偏好</Button></div>}
-      {failedSources.length > 0 && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3" role="status"><p className="text-sm text-muted-foreground">{failedSources.length} 个来源暂未更新，仍可阅读缓存。</p><Button variant="ghost" size="sm" onClick={() => setTab("sources")}>管理订阅</Button></div>}
+      {tab === "feed" && snapshot?.preferences?.onboarding === "existing" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">已有订阅已保留。选择身份和兴趣，可以找到更多相关官网。</p><Button size="sm" variant="outline" onClick={() => setPreferencesOpen(true)}>完善偏好</Button></div>}
+      {failedSources.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3" role="status"><p className="text-sm text-muted-foreground">{failedSources.length} 个来源暂未更新，仍可阅读缓存。</p><Button variant="ghost" size="sm" onClick={() => setTab("sources")}>管理订阅</Button></div>}
 
       {!feed ? (
         <Alert variant="destructive">
@@ -591,14 +584,13 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
 
           {error ? <Alert variant="destructive"><AlertCircle className="size-4" aria-hidden="true" /><AlertTitle>部分信息源没有更新</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-3"><span>{error}</span><Button size="sm" variant="outline" onClick={() => { setError(null); void refreshAll(); }}>重试</Button></AlertDescription></Alert> : null}
 
-          <p className="text-xs text-muted-foreground">普通浏览每源显示最近 50 条；按 Ctrl+F 搜索全部已保存的历史列表信息。</p>
           {navigationLoading ? <p role="status">正在读取历史资讯…</p> : null}
           {sources.length === 0 && !navigationIds ? (
             <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
               <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"><Rss className="size-5" aria-hidden="true" /></div>
               <div>
                 <h2 className="font-semibold leading-7">还没有订阅信息源</h2>
-                <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">选择你关心的官网和栏目，资讯就会出现在这里。离线时仍可管理订阅。</p>
+                <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">选择你关心的官网和栏目，资讯就会出现在这里。</p>
               </div>
               <Button onClick={() => setTab("sources")}>发现信息源</Button>
             </div>
@@ -738,6 +730,7 @@ export const CampusFeedView = (props: PluginComponentProps): JSX.Element => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Toaster position="top-right" />
     </section>
   );
 };

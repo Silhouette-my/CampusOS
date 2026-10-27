@@ -23,7 +23,6 @@
 .academic-program-options label:has(input:focus-visible),
 .danger-button:focus-visible,
 .search-trigger:focus-visible,
-.module-tabs button:focus-visible,
 .academic-course-option:focus-visible,
 .materials-course-option:focus-visible {
   outline: 2px solid var(--accent);

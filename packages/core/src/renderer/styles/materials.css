@@ -14,20 +14,11 @@
   gap: 24px;
 }
 
-.materials-heading {
-  align-items: flex-end;
-}
-
-.materials-heading .module-tabs {
-  flex: 0 0 auto;
-}
-
 .materials-browser {
   display: grid;
   min-height: 520px;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  border-top: 1px solid var(--line-strong);
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
 }
 
 .materials-course-pane {
@@ -300,7 +291,6 @@
 }
 
 @media (max-width: 900px) {
-  .materials-heading,
   .materials-file-heading {
     align-items: stretch;
     flex-direction: column;
@@ -330,7 +320,6 @@
 }
 
 @media (max-width: 620px) {
-  .materials-heading .module-tabs,
   .materials-selection-actions {
     width: 100%;
   }

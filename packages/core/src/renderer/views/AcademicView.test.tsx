@@ -37,7 +37,7 @@ describe("practice availability", () => {
         : []
     };
     render(createElement(AcademicView, { capabilities, snapshot: null, loading: false, onRefresh: async () => { retryCount += 1; } }));
-    fireEvent.click(screen.getByRole("button", { name: "素拓" }));
+    fireEvent.click(screen.getByRole("tab", { name: "素拓" }));
     expect(await screen.findByText("素拓服务暂时不可用")).toBeTruthy();
     expect(screen.queryByText("当前没有可用素拓记录。")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新同步" }));
@@ -52,7 +52,7 @@ describe("practice availability", () => {
       }
     };
     render(createElement(AcademicView, { capabilities, snapshot: null, loading: false, onRefresh: async () => undefined }));
-    fireEvent.click(screen.getByRole("button", { name: "素拓" }));
+    fireEvent.click(screen.getByRole("tab", { name: "素拓" }));
     expect(await screen.findByText(/请在设置中连接统一身份认证/)).toBeTruthy();
     expect(screen.queryByText("插件请求的能力当前没有可用绑定。")).toBeNull();
   });
@@ -369,15 +369,15 @@ describe("AcademicView", () => {
       })
     );
 
-    expect(screen.getByRole("button", { name: "课表" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "课程" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "考试" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "成绩" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "素拓" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "课表" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "课程" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "考试" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "成绩" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "素拓" })).toBeDefined();
     expect(await screen.findByText("目标学期课程")).toBeDefined();
     expect(reads).toContain("academic.calendar-config@1");
 
-    fireEvent.click(screen.getByRole("button", { name: "课程" }));
+    fireEvent.click(screen.getByRole("tab", { name: "课程" }));
     expect(await screen.findByPlaceholderText("搜索课程、代码或学期")).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "搜索课程" }), {
       target: { value: "COURSE101" }
@@ -395,7 +395,7 @@ describe("AcademicView", () => {
     expect(screen.getByText("REAL-1")).toBeDefined();
     expect(screen.queryByText("REAL-2")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "素拓" }));
+    fireEvent.click(screen.getByRole("tab", { name: "素拓" }));
     expect(await screen.findByText("实践项目")).toBeDefined();
     expect(reads).toContain("practice.records@1");
 

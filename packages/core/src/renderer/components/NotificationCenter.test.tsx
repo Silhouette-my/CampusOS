@@ -52,7 +52,7 @@ describe("NotificationCenter", () => {
     mountWithBridge(bridge);
     await waitFor(() => expect(bridge.load).toHaveBeenCalled());
 
-    expect(screen.getByText(/通知/).textContent).toContain("1");
+    expect(screen.getByRole("button", { name: "通知中心" }).textContent).toContain("1");
     fireEvent.click(screen.getByRole("button", { name: /通知/ }));
     expect(screen.getByRole("dialog", { name: "通知中心" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "未读" })).toBeTruthy();

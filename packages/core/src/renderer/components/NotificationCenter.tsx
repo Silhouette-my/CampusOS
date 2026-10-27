@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import type { NotificationActionTarget, NotificationRecord } from "../../shared/notificationBridge";
 import { Button } from "../components/ui/button";
+import { AppIcon } from "./AppIcon";
 
 type NotificationFilter = "all" | "unread" | "read" | "feed" | "handled";
 
@@ -209,14 +210,16 @@ export const NotificationCenter = (): JSX.Element | null => {
     <div className="notification-center" ref={rootRef}>
       <button
         ref={triggerRef}
-        className="notification-trigger"
+        className={open ? "nav-item notification-trigger is-open" : "nav-item notification-trigger"}
         type="button"
         aria-label="通知中心"
         aria-controls="notification-center-popover"
         aria-expanded={open}
         onClick={() => openChanged(!open)}
       >
-        通知{unreadCount > 0 ? <span className="notification-badge">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
+        <AppIcon name="bell" size={19} />
+        <span>通知</span>
+        {unreadCount > 0 ? <span className="notification-badge">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
       </button>
       {open ? (
         <section id="notification-center-popover" className="notification-popover" role="dialog" aria-modal="false" aria-labelledby="notification-center-title">

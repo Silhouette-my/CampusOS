@@ -1,6 +1,7 @@
 export type AppIconName =
   | "calendar"
   | "assistant"
+  | "bell"
   | "brief"
   | "feed"
   | "chevron-left"
@@ -31,6 +32,14 @@ export const AppIcon = ({ name, size = 20 }: AppIconProps): JSX.Element => {
     return (
       <svg {...commonProps}>
         <path d="M5 4.75h5.5v6.5H5zM13.5 4.75H19v4.5h-5.5zM5 14.25h5.5v5H5zM13.5 12.25H19v7h-5.5z" />
+      </svg>
+    );
+  }
+
+  if (name === "bell") {
+    return (
+      <svg {...commonProps}>
+        <path d="M6.5 16.25V11a5.5 5.5 0 0 1 11 0v5.25l1.5 1.75H5zM10 20.25a2.1 2.1 0 0 0 4 0" />
       </svg>
     );
   }

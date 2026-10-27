@@ -8,6 +8,7 @@ import type {
 } from "@campusos/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHeader, PageTabs } from "@/components/ui/page-header";
 
 export { manifest } from "./manifest";
 
@@ -369,14 +370,8 @@ export const Component = ({
     const reading = loading || busyId === "reload";
     return (
       <section className="page-shell materials-page">
-        <header className="page-heading">
-          <div>
-            <h1>资料</h1>
-            <p role="status">{reading ? "正在读取课程资料与下载队列" : "资料暂时不可用"}</p>
-          </div>
-        </header>
+        <PageHeader title="资料" meta={<span role="status">{reading ? "正在读取…" : "暂时读不到资料"}</span>} />
         {!reading ? <div className="quiet-empty-state">
-          <p>请重试读取课程资料与下载队列。</p>
           <Button onClick={() => {
             setBusyId("reload");
             setActionError(null);
@@ -390,30 +385,20 @@ export const Component = ({
 
   return (
     <section className="page-shell materials-page">
-      <header className="page-heading materials-heading">
-        <div>
-          <h1>资料</h1>
-        </div>
-        <nav className="module-tabs" aria-label="资料视图">
-          <button
-            type="button"
-            className={section === "library" ? "is-active" : undefined}
-            aria-pressed={section === "library"}
-            onClick={() => setSection("library")}
-          >
-            课程资料
-          </button>
-          <button
-            type="button"
-            className={section === "downloads" ? "is-active" : undefined}
-            aria-pressed={section === "downloads"}
-            onClick={() => setSection("downloads")}
-          >
-            下载队列
-            {snapshot.downloads.length > 0 ? ` ${snapshot.downloads.length}` : ""}
-          </button>
-        </nav>
-      </header>
+      <PageHeader
+        title="资料"
+        tabs={
+          <PageTabs
+            label="资料视图"
+            value={section}
+            onChange={setSection}
+            items={[
+              { id: "library", label: "课程资料" },
+              { id: "downloads", label: "下载", count: snapshot.downloads.length }
+            ]}
+          />
+        }
+      />
 
       {actionError ? (
         <p className="workspace-error-banner" role="alert">
@@ -785,7 +770,7 @@ export const Component = ({
               ))}
             </ul>
           ) : (
-            <div className="quiet-empty-state">下载队列为空。</div>
+            <div className="quiet-empty-state">还没有下载任务。</div>
           )}
         </section>
       )}

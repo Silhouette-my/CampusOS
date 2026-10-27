@@ -5,6 +5,7 @@ import type {
 } from "@campusos/shared";
 import { getSandboxedRendererExecutionIssue } from "@campusos/shared";
 import type { LoadedPlugin } from "../lib/pluginHost";
+import { PageHeader } from "../components/ui/page-header";
 import type {
   PluginPackageInspection,
   PluginPackageRegistrySnapshot,
@@ -180,27 +181,25 @@ export const ExtensionsView = ({
 
   return (
     <section className="page-shell">
-      <header className="page-heading">
-        <div>
-          <h1>扩展</h1>
-        </div>
-        <div className="extension-heading-actions">
-          <span className="plain-count">
-            {loading ? "正在更新" : `${activeCount} 已启用 / ${plugins.length} 已安装`}
-          </span>
-          <button
-            className="primary-button"
-            type="button"
-            disabled={loading || packageInspection !== null}
-            onClick={() => void selectPackage()}
-          >
-            从文件安装
-          </button>
-          <button className="text-button" type="button" disabled={loading || checkingUpdates || !onCheckUpdates} onClick={() => void checkUpdates()}>
-            {checkingUpdates ? "检查中" : "检查插件更新"}
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title="扩展"
+        meta={loading ? "正在更新" : `${activeCount} 个已启用 · 共 ${plugins.length} 个`}
+        actions={
+          <>
+            <button className="text-button" type="button" disabled={loading || checkingUpdates || !onCheckUpdates} onClick={() => void checkUpdates()}>
+              {checkingUpdates ? "检查中" : "检查更新"}
+            </button>
+            <button
+              className="primary-button"
+              type="button"
+              disabled={loading || packageInspection !== null}
+              onClick={() => void selectPackage()}
+            >
+              从文件安装
+            </button>
+          </>
+        }
+      />
 
       {updateCandidates.length > 0 ? (
         <section className="extension-update-list" aria-label="插件更新">
