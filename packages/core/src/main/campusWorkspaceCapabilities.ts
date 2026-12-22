@@ -17,7 +17,7 @@ import type {
   CampusWorkspaceSnapshot,
   LearningMaterialsData
 } from "@campusos/shared";
-import { firstWaveSourceCatalog } from "@campusos/shared";
+import { copyAcademicTermMetadata, firstWaveSourceCatalog } from "@campusos/shared";
 import { SUMMER_TERM_FALLBACK_DAYS } from "@campusos/shared";
 import { buildReminderQueue } from "../shared/campusWorkspace";
 
@@ -552,6 +552,7 @@ const toDeadline = (
         ? "urgent"
         : "important",
     courseName: event.courseName ?? undefined,
+    ...copyAcademicTermMetadata(event),
     note: event.note ?? undefined
   };
 };

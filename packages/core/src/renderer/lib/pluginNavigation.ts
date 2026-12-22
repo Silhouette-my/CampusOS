@@ -17,7 +17,8 @@ export interface ActivityNavigationItem {
 }
 
 const leadingItems: ActivityNavigationItem[] = [
-  { id: "dashboard", label: "总览", icon: "overview" }
+  { id: "dashboard", label: "总览", icon: "overview" },
+  { id: "local-inbox", label: "本地收件箱", icon: "brief" }
 ];
 
 const trailingItems: ActivityNavigationItem[] = [

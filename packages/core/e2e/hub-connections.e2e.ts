@@ -45,7 +45,7 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     const receipt = await campusRequest("capture.stage", args, { ...sdk, clientId: "browser-extension" });
     expect(receipt).toMatchObject({ staged: true, id: expect.any(String), expiresAt: expect.any(String) });
     expect(receipt).not.toHaveProperty("text");
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByRole("button", { name: "本地收件箱", exact: true }).click();
     const card = page.getByLabel("外部待审核内容", { exact: true });
     await expect(card).toBeVisible();
     await expect(page.getByLabel("捕获原文", { exact: true })).toHaveValue("");
@@ -54,12 +54,13 @@ test("connects local tools in-app and reviews a browser draft before saving, wit
     await expect(page.getByLabel("捕获原文", { exact: true })).toHaveValue(args.selection);
     expect((await page.evaluate(() => window.campusos!.inbox!.load())).revision).toBe(before.revision);
     const screenshot = testInfo.outputPath("browser-draft-review.png");
-    await page.getByRole("region", { name: "主动捕获与入箱", exact: true }).screenshot({ path: screenshot });
+    await page.getByRole("region", { name: "收件箱", exact: true }).screenshot({ path: screenshot });
     await testInfo.attach("browser-draft-review", { path: screenshot, contentType: "image/png" });
     await page.getByRole("button", { name: "确认保存到入箱", exact: true }).click();
     await expect.poll(async () => (await page.evaluate(() => window.campusos!.inbox!.load())).records.length).toBe(before.records.length + 1);
     const saved = (await page.evaluate(() => window.campusos!.inbox!.load())).records.at(-1)!;
     expect(saved).toMatchObject({ text: args.selection, sourceRef: "https://synthetic.example/course/1", scheduledTaskId: null });
+    await page.getByRole("button", { name: "总览", exact: true }).click();
     await page.getByRole("tab", { name: "工具与连接" }).click();
     await page.getByRole("button", { name: "关闭本地接口并撤销连接", exact: true }).click();
     await expect(page.getByRole("button", { name: "开启本地接口", exact: true })).toBeVisible();

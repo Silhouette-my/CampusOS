@@ -57,6 +57,17 @@ export const syncHubAssignments = (
 export const mutateHubState = (state: CampusHubStateV1, action: HubAction, now: string): CampusHubStateV1 => {
   switch (action.kind) {
     case "work": return setHubWorkState(state, action.itemId, action.state);
+    case "work-batch": {
+      if (action.expectedAccountId !== state.accountId) throw new Error("ACCOUNT_CHANGED");
+      const ids = new Set(action.itemIds);
+      if (state.items.filter(item => ids.has(item.id)).length !== ids.size) throw new Error("Unknown Hub item in selection");
+      const groups = hubProjection(state, now).items.filter(item => item.linkedItemIds.some(id => ids.has(id)));
+      const currentIds = new Set(groups.flatMap(item => item.linkedItemIds));
+      if (currentIds.size !== ids.size || [...currentIds].some(id => !ids.has(id))) {
+        throw new Error("STALE_SELECTION: 关联事项已变化，请重新预览。");
+      }
+      return { ...state, items: state.items.map(item => ids.has(item.id) ? { ...item, workState: action.state } : item) };
+    }
     case "claim": return recordUserSubmissionClaim(state, action.itemId, action.status, now);
     case "postpone": return postponeHubItem(state, action.itemId, action.until);
     case "link": return linkHubItems(state, action.leftId, action.rightId, now);

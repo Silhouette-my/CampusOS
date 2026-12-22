@@ -3,7 +3,7 @@
 import { createElement } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CampusCourseSession, CampusWorkspaceSnapshot } from "@campusos/shared";
+import type { CampusCourseSession, CampusWorkspaceSnapshot, HubProjection } from "@campusos/shared";
 import { DashboardView } from "./DashboardView";
 afterEach(() => {
   cleanup();
@@ -258,6 +258,36 @@ describe("DashboardView", () => {
     expect(screen.queryByRole("heading", { name: "今日课程" })).toBeNull();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "今天" }), { button: 0, ctrlKey: false });
     expect(screen.getByRole("heading", { name: "今日课程" })).toBeDefined();
+  });
+
+  it("separates other-term and unclassified learning assignments without hiding upcoming exams", () => {
+    const snapshot = createUpcomingSnapshot();
+    const base = { dueAt: "2026-09-16T12:00:00+08:00", sourceId: "learning-platform" as const, kind: "assignment" as const, priority: "routine" as const };
+    snapshot.deadlines = [
+      { ...base, id: "current", title: "本学期报告", semesterName: "2026-2027 秋冬学期" },
+      { ...base, id: "old", title: "旧学期报告", semesterName: "2025-2026 秋冬学期" },
+      { ...base, id: "unknown", title: "学期未知报告" },
+      { ...base, id: "exam", title: "近期考试", kind: "exam", sourceId: "academic-affairs" }
+    ];
+    snapshot.hub = {
+      accountId: "account-a", coverage: "complete", sources: [], warnings: [], pendingChanges: [],
+      items: snapshot.deadlines.filter((item) => item.kind === "assignment").map((item) => ({
+        id: item.id, assignment: { title: item.title, courseName: "合成课程", dueAt: item.dueAt, semesterName: item.semesterName },
+        source: { connector: "fixture", scope: "assignments", sourceId: item.id },
+        workState: "not_started", submissionEvidence: null,
+        sourceObservation: { observedAt: null, rawStatus: null, submissionStatus: "unknown" },
+        label: item.title, shouldRemind: true, linkedItemIds: [item.id], linkedItems: [], submissionConflict: false
+      }))
+    } satisfies HubProjection;
+    render(createElement(DashboardView, { loading: false, snapshot, currentDate: new Date("2026-09-15T09:00:00+08:00") }));
+    expect(screen.getByText("本学期报告")).toBeDefined();
+    expect(screen.getByText("近期考试")).toBeDefined();
+    expect(screen.queryByText("旧学期报告")).toBeNull();
+    expect(screen.queryByText("学期未知报告")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "学期待确认 1 项 →" }));
+    expect(screen.getByRole("heading", { name: "作业核验" })).toBeDefined();
+    expect(screen.getByText("学期未知报告")).toBeDefined();
+    expect(snapshot.deadlines).toHaveLength(4);
   });
 
   it("hides finished courses and completed deadlines until explicitly requested", async () => {

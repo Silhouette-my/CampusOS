@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile, chmod, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, chmod, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTodoHubController, canonicalTodoHubPaths, runTodoHubSnapshot } from "./hubTodoHub";
@@ -43,6 +43,24 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 describe("TodoHub candidate bridge", () => {
+  it("discovers the default local files without executing TodoHub or opening the database", async () => {
+    const home = await mkdtemp(join(tmpdir(), "campus-todohub-discovery-")); roots.push(home);
+    const executablePath = join(home, ".local", "bin", "todohub");
+    const databasePath = join(home, ".local", "share", "todohub", "todohub.db");
+    await mkdir(join(home, ".local", "bin"), { recursive: true });
+    await mkdir(join(home, ".local", "share", "todohub"), { recursive: true });
+    await writeFile(executablePath, "#!/bin/sh\nexit 99\n"); await chmod(executablePath, 0o700);
+    // Not a SQLite database: discovery must only inspect file metadata.
+    await writeFile(databasePath, "synthetic unread database contents");
+    const run = vi.fn();
+    const controller = createTodoHubController({ storage: storageFixture().storage, codec, accountId: async () => "account-a", onChanged: vi.fn(), run, home });
+    expect(await controller.load()).toMatchObject({ connection: null, suggestedPaths: { executablePath, databasePath }, suggestedAvailable: true });
+    expect(run).not.toHaveBeenCalled();
+    await rm(databasePath);
+    expect(await controller.load()).toMatchObject({ suggestedAvailable: false });
+    controller.close();
+  });
+
   it("does not run a source on load/configure and keeps paths protected by account", async () => {
     let account = "account-a";
     const f = fixture({ account: async () => account });

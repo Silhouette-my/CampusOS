@@ -53,13 +53,14 @@ const reconcileDraftState = (current: CandidateDraftState, record: InboxRecord, 
   return { scope, revision, baseline, drafts };
 };
 
-export const InboxCandidateReview = ({ record, accountId, revision, bridge, disabled = false, onChanged }: {
+export const InboxCandidateReview = ({ record, accountId, revision, bridge, disabled = false, onChanged, onOpen }: {
   record: InboxRecord;
   accountId: string;
   revision: number;
   bridge?: HubInboxBridge;
   disabled?: boolean;
   onChanged: (state: HubInboxState) => void;
+  onOpen?: () => void;
 }): JSX.Element | null => {
   const [expanded, setExpanded] = useState<{ scope: string; value: boolean }>({ scope: `${accountId}:${record.id}`, value: false });
   const [draftState, setDraftState] = useState<CandidateDraftState>(() => {
@@ -164,7 +165,10 @@ export const InboxCandidateReview = ({ record, accountId, revision, bridge, disa
   if (safeCandidates.length === 0) return null;
 
   return <div role="group" className="grid gap-3" aria-label="候选事项整理" style={{ flex: "1 0 100%", width: "100%" }}>
-    <Button type="button" variant="outline" size="xs" disabled={disabled || busy} aria-expanded={open} onClick={() => setExpanded({ scope: recordScope, value: !open })}>
+    <Button type="button" variant="outline" size="xs" disabled={disabled || busy} aria-expanded={open} onClick={() => {
+      setExpanded({ scope: recordScope, value: !open });
+      if (!open) onOpen?.();
+    }}>
       {open ? "收起候选事项" : `整理为待办（${safeCandidates.length}）`}
     </Button>
     {open ? <div className="grid gap-3">

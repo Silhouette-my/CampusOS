@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-23",
+  "scope": "Campus X local test layers and default CI path",
+  "layers": [
+    {
+      "level": "L1",
+      "purpose": "Check only tests Vitest identifies as depending on edited source files.",
+      "command": "pnpm test:related src/main/deskCalendarHost.ts",
+      "multipleSources": "Pass additional source paths after the command; paths are relative to packages/core.",
+      "selection": "Uses Vitest's native `related` command; the runner prints the affected test files and results. It is one-shot by default, fails if no related tests are found, and accepts ordinary Vitest options such as `--reporter=dot`.",
+      "nativePrerequisite": "The root script first runs `npm --prefix packages/core rebuild better-sqlite3`, matching the Node binding setup used by `pnpm test` and `pnpm test:full`.",
+      "avoidance": "No git-base guessing, custom dependency graph, hash cache, or generated selection cache."
+    },
+    {
+      "level": "L2",
+      "purpose": "Run the selected 54-file core regression suite, including key data, auth, schedule/reminder, download, IPC/plugin boundary, and Hub contracts.",
+      "command": "pnpm test",
+      "ci": "Default gate on push and pull_request in .github/workflows/ci.yml."
+    },
+    {
+      "level": "L3",
+      "purpose": "Broader validation for explicit release or manual confidence checks.",
+      "commands": [
+        "pnpm test:full",
+        "pnpm test:coverage",
+        "pnpm --filter @campusos/core test:e2e"
+      ],
+      "ci": "Not run on every push or pull_request; run explicitly before release or when the change warrants it."
+    }
+  ],
+  "changes": [
+    "Added root and core test:related scripts while retaining existing test <file>, core-only, full, coverage, and E2E entry points.",
+    "Runner parses CLI with the installed Vitest 2.1.9 parser; default core selection applies when positional filters are absent, while explicit test-file filters remain narrow.",
+    "The related command forces one-shot execution unless --watch is explicitly requested and disables pass-with-no-tests by default."
+  ],
+  "verification": {
+    "relatedSelection": "`node scripts/test.mjs --related src/main/deskCalendarHost.ts` selected 11 test files / 107 tests; all passed. The same command with `--reporter=dot` also selected 11 files / 107 tests and passed.",
+    "missingRelatedInput": "`node scripts/test.mjs --related` exits 1 with a direct Usage message before starting Vitest.",
+    "unrelatedSourceInput": "`node scripts/test.mjs --related src/main/no-such-module.ts` exits 1 (`No test files found`), not a false pass.",
+    "coreSelector": "No-argument `--core` previously ran the selected 54-file suite. Vitest parseCLI assertions confirm --reporter=dot and --testNamePattern foo remain options rather than positional filters; explicit source test paths remain the only filters.",
+    "rootScriptStructure": "Verified root test:related includes the Node SQLite ABI rebuild and delegates to the core related runner; root test:full retains the same rebuild. Corepack could not fetch pnpm in this environment, so root pnpm aliases were not executed.",
+    "staticChecks": [
+      "node --check packages/core/scripts/test.mjs",
+      "package JSON parse and script wiring assertions",
+      "CI YAML parse",
+      "git diff --check"
+    ],
+    "fullSuite": "Not rerun."
+  },
+  "ciPolicy": "Keep L2 on push and pull_request. L1 is the short local iteration command; L3 remains an explicit broad/release check."
+}

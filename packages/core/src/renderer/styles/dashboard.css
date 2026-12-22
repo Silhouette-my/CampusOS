@@ -88,6 +88,17 @@
 
 .dashboard-focus-strip strong { margin-left: 8px; color: var(--ink); font-size: 1.25rem; }
 .dashboard-focus-strip button { margin-left: auto; }
+.dashboard-local-source {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.dashboard-local-source > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
+.dashboard-local-source span { color: var(--ink-soft); font-size: 0.85rem; }
 .dashboard-layout .course-item { min-height: 84px; padding: 14px 0; }
 .dashboard-layout .section-heading { flex-wrap: wrap; gap: 6px 16px; }
 .dashboard-layout .section-heading > span { font-family: var(--font-body); font-size: 0.8rem; }

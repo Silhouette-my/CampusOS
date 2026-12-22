@@ -1,4 +1,5 @@
-import type { LearningAssignmentRecord } from "./pluginCapabilities";
+import type { AcademicTermMetadata, LearningAssignmentRecord } from "./pluginCapabilities";
+import { copyAcademicTermMetadata } from "./academicSemester";
 import type { CampusHubStateV1, HubChange, HubItem, HubJournalEntry, HubProjection, HubSourceCoverage, HubSourceSubmissionEvidence, HubSubmissionStatus, HubSyncInput, HubUserSubmissionClaim, HubWorkState } from "./hub";
 
 const tupleId = (connector: string, scope: string, sourceId: string): string =>
@@ -8,6 +9,13 @@ const assertTimestamp = (value: unknown, field: string): void => {
 };
 const assertString = (value: string, field: string): void => {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${field} must be a non-empty string`);
+};
+const validateTermMetadata = (metadata: AcademicTermMetadata): void => {
+  if (metadata.courseId !== undefined) assertString(metadata.courseId, "assignment.courseId");
+  for (const key of ["academicYearId", "semesterId", "semesterName"] as const) {
+    const value = metadata[key];
+    if (value !== undefined && value !== null) assertString(value, `assignment.${key}`);
+  }
 };
 const isStatus = (value: unknown): value is HubSubmissionStatus =>
   value === "unknown" || value === "not_submitted" || value === "submitted" || value === "returned" || value === "accepted";
@@ -49,6 +57,7 @@ export const parseHubState = (value: unknown): CampusHubStateV1 => {
     ids.add(item.id);
     assertString(item.source.connector, "item.source.connector"); assertString(item.source.scope, "item.source.scope"); assertString(item.source.sourceId, "item.source.sourceId");
     assertString(item.assignment.title, "item.assignment.title"); assertString(item.assignment.courseName, "item.assignment.courseName");
+    validateTermMetadata(item.assignment);
     if (item.assignment.activityType !== undefined && !["homework", "quiz", "classroom"].includes(item.assignment.activityType)) throw new Error("Invalid assignment activityType");
     if (item.assignment.startAt !== undefined && item.assignment.startAt !== null) assertTimestamp(item.assignment.startAt, "assignment.startAt");
     if (item.assignment.upstreamUpdatedAt !== undefined && item.assignment.upstreamUpdatedAt !== null) assertTimestamp(item.assignment.upstreamUpdatedAt, "assignment.upstreamUpdatedAt");
@@ -97,6 +106,7 @@ const validateAssignment = (assignment: LearningAssignmentRecord): void => {
   assertString(assignment.sourceId, "assignment.sourceId");
   assertString(assignment.title, "assignment.title");
   assertString(assignment.courseName, "assignment.courseName");
+  validateTermMetadata(assignment);
   if (assignment.dueAt !== null) assertTimestamp(assignment.dueAt, "assignment.dueAt");
   if (assignment.startAt !== undefined && assignment.startAt !== null) assertTimestamp(assignment.startAt, "assignment.startAt");
   if (assignment.upstreamUpdatedAt !== undefined && assignment.upstreamUpdatedAt !== null) assertTimestamp(assignment.upstreamUpdatedAt, "assignment.upstreamUpdatedAt");
@@ -132,7 +142,7 @@ export const applyHubSync = (state: CampusHubStateV1, input: HubSyncInput): { st
     if (!old) {
       const item: HubItem = {
         id, source: { connector: input.connector, scope: input.scope, sourceId: assignment.sourceId },
-        assignment: { title: assignment.title, courseName: assignment.courseName, dueAt: assignment.dueAt, ...(assignment.activityType ? { activityType: assignment.activityType } : {}), ...(assignment.startAt !== undefined ? { startAt: assignment.startAt } : {}), ...(assignment.upstreamUpdatedAt !== undefined ? { upstreamUpdatedAt: assignment.upstreamUpdatedAt } : {}), ...(url ? { sourceUrl: url } : {}), ...(assignment.description !== undefined ? { description: plainText(assignment.description) } : {}), ...(assignment.attachments !== undefined ? { attachments: [...assignment.attachments] } : {}) },
+        assignment: { title: assignment.title, courseName: assignment.courseName, dueAt: assignment.dueAt, ...copyAcademicTermMetadata(assignment), ...(assignment.activityType ? { activityType: assignment.activityType } : {}), ...(assignment.startAt !== undefined ? { startAt: assignment.startAt } : {}), ...(assignment.upstreamUpdatedAt !== undefined ? { upstreamUpdatedAt: assignment.upstreamUpdatedAt } : {}), ...(url ? { sourceUrl: url } : {}), ...(assignment.description !== undefined ? { description: plainText(assignment.description) } : {}), ...(assignment.attachments !== undefined ? { attachments: [...assignment.attachments] } : {}) },
         workState: "not_started", submissionEvidence: hasStatus && submissionObservedAt ? makeEvidence(observedStatus, raw, submissionObservedAt, url) : null,
         sourceObservation: { observedAt: itemObservedAt ?? (hasStatus ? submissionObservedAt : null), rawStatus: hasStatus ? raw : null, submissionStatus: hasStatus ? observedStatus : "unknown" }
       };
@@ -144,6 +154,7 @@ export const applyHubSync = (state: CampusHubStateV1, input: HubSyncInput): { st
     const changedSubmission = hasStatus && (old.sourceObservation.submissionStatus !== observedStatus || old.sourceObservation.rawStatus !== raw);
     if (changedSubmission) changes.push({ itemId: id, kind: "submission_changed", before: old.sourceObservation.rawStatus, after: raw });
     old.assignment = { title: assignment.title, courseName: assignment.courseName, dueAt: assignment.dueAt,
+      ...copyAcademicTermMetadata(old.assignment), ...copyAcademicTermMetadata(assignment),
       ...(assignment.activityType !== undefined ? { activityType: assignment.activityType } : old.assignment.activityType !== undefined ? { activityType: old.assignment.activityType } : {}),
       ...(assignment.startAt !== undefined ? { startAt: assignment.startAt } : old.assignment.startAt !== undefined ? { startAt: old.assignment.startAt } : {}),
       ...(assignment.upstreamUpdatedAt !== undefined ? { upstreamUpdatedAt: assignment.upstreamUpdatedAt } : old.assignment.upstreamUpdatedAt !== undefined ? { upstreamUpdatedAt: old.assignment.upstreamUpdatedAt } : {}),

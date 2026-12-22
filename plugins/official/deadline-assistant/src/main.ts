@@ -9,6 +9,7 @@ import type {
   PluginCapability,
   PluginCapabilityBinding
 } from "@campusos/shared";
+import { copyAcademicTermMetadata } from "@campusos/shared";
 import { manifest } from "./manifest";
 
 interface FeatureRefreshResult {
@@ -101,6 +102,7 @@ const toEvent = (
   timezone: "Asia/Shanghai",
   location: null,
   courseName: assignment.courseName,
+  ...copyAcademicTermMetadata(assignment),
   note: buildAssignmentNote(assignment),
   ...(assignment.submissionStatus ? { submissionStatus: assignment.submissionStatus } : {}),
   ...(assignment.activityType ? { activityType: assignment.activityType } : {})

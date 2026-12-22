@@ -1,3 +1,5 @@
+import type { AcademicTermMetadata } from "./pluginCapabilities";
+
 export type CampusSourceId =
   | "academic-affairs"
   | "learning-platform"
@@ -56,7 +58,7 @@ export interface CampusCourseSession {
   note?: string;
 }
 
-export interface CampusDeadline {
+export interface CampusDeadline extends AcademicTermMetadata {
   id: string;
   title: string;
   dueAt: string;

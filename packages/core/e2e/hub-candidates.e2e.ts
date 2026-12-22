@@ -25,8 +25,9 @@ test("adopts one confirmed manual Inbox candidate, preserves its evidence and le
     attachRendererGuard(page);
     await prepareFixtureWorkspace(page, { notificationEnabled: false });
 
-    await page.getByRole("tab", { name: "收件箱" }).click();
-    const inbox = page.getByRole("region", { name: "主动捕获与入箱", exact: true });
+    await page.getByRole("button", { name: "本地收件箱", exact: true }).click();
+    const inbox = page.getByRole("region", { name: "收件箱", exact: true });
+    await inbox.getByText("主动捕获与 AI 审核", { exact: true }).click();
     const original = "【物理】实验报告 2026-11-03T18:00:00+08:00\n【英语】阅读材料，周五交";
     const beforeTasks = (await page.evaluate(() => window.campusos!.schedule!.loadTasks())).tasks ?? [];
     await inbox.getByLabel("捕获标题").fill("合成课程通知");
@@ -40,6 +41,7 @@ test("adopts one confirmed manual Inbox candidate, preserves its evidence and le
 
     const record = inbox.locator(".data-list > li").filter({ hasText: "合成课程通知" });
     await expect(record).toContainText(original);
+    await record.locator("details").locator("summary").click();
     await record.getByRole("button", { name: "整理为待办（2）", exact: true }).click();
     const first = record.getByRole("region", { name: "实验报告 2026-11-03T18:00:00+08:00 候选", exact: true });
     const second = record.getByRole("region", { name: "阅读材料，周五交 候选", exact: true });
@@ -66,6 +68,10 @@ test("adopts one confirmed manual Inbox candidate, preserves its evidence and le
     await first.getByRole("button", { name: "确认加入待办", exact: true }).click();
     const adoptedFirst = record.getByRole("region", { name: "物理实验报告 候选", exact: true });
     await expect(adoptedFirst.getByText("已加入待办", { exact: true })).toBeVisible();
+    // The unknown-date candidate is still pending. Changing filters must not discard its draft.
+    await inbox.getByLabel("入箱记录状态", { exact: true }).selectOption("processed");
+    await expect(record).not.toBeVisible();
+    await inbox.getByLabel("入箱记录状态", { exact: true }).selectOption("open");
     await expect(second.getByLabel("阅读材料，周五交 的事项标题")).toHaveValue("英语阅读练习");
     await expect(second.getByLabel("阅读材料，周五交 的课程")).toHaveValue("英语");
     let tasks = (await page.evaluate(() => window.campusos!.schedule!.loadTasks())).tasks;
@@ -93,9 +99,10 @@ test("adopts one confirmed manual Inbox candidate, preserves its evidence and le
     expect(tasks.some(task => task.title === "英语阅读练习")).toBe(false);
 
     await page.reload();
-    await page.getByRole("tab", { name: "收件箱" }).click();
-    const inboxAfterReload = page.getByRole("region", { name: "主动捕获与入箱", exact: true });
+    await page.getByRole("button", { name: "本地收件箱", exact: true }).click();
+    const inboxAfterReload = page.getByRole("region", { name: "收件箱", exact: true });
     const restoredRecord = inboxAfterReload.locator(".data-list > li").filter({ hasText: "合成课程通知" });
+    await restoredRecord.locator("details").locator("summary").click();
     await restoredRecord.getByRole("button", { name: "整理为待办（2）", exact: true }).click();
     const restoredFirst = restoredRecord.getByRole("region", { name: "物理实验报告 候选", exact: true });
     const restoredSecond = restoredRecord.getByRole("region", { name: "英语阅读练习 候选", exact: true });

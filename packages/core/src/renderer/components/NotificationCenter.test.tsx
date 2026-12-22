@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe("NotificationCenter", () => {
-  it("shows the unread badge and opens the popover with filter tabs", async () => {
+  it("opens on unread and keeps read notices in the explicit all view", async () => {
     const bridge = createBridge([record(), record({ id: "n-2", title: "已读通知", state: "read" })]);
     mountWithBridge(bridge);
     await waitFor(() => expect(bridge.load).toHaveBeenCalled());
@@ -56,7 +56,10 @@ describe("NotificationCenter", () => {
     fireEvent.click(screen.getByRole("button", { name: /通知/ }));
     expect(screen.getByRole("dialog", { name: "通知中心" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "未读" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "未读" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("测试通知")).toBeTruthy();
+    expect(screen.queryByText("已读通知")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
     expect(screen.getByText("已读通知")).toBeTruthy();
   });
 
@@ -68,9 +71,12 @@ describe("NotificationCenter", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /测试通知/ }));
     await waitFor(() => expect(bridge.markRead).toHaveBeenCalledWith("n-1"));
+    await waitFor(() => expect(screen.queryByText("测试通知")).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "未读" }));
     expect(screen.getByText("没有未读通知")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "已读" }));
+    expect(screen.getByText("测试通知")).toBeTruthy();
   });
 
   it("jumps to the action target before marking read", async () => {
@@ -96,7 +102,7 @@ describe("NotificationCenter", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "全部处理" }));
     await waitFor(() => expect(bridge.clearAll).toHaveBeenCalled());
-    expect(screen.getByText("暂无通知")).toBeTruthy();
+    expect(screen.getByText("没有未读通知")).toBeTruthy();
   });
 
   it("multi-selects items and applies a batch state", async () => {
@@ -113,7 +119,7 @@ describe("NotificationCenter", () => {
     await waitFor(() => expect(bridge.batchMark).toHaveBeenCalledWith(["n-1", "n-2"], "read"));
   });
 
-  it("groups campus feed notifications, previews them in place, and handles detail navigation", async () => {
+  it("groups campus feed notifications, previews selected details separately, and handles navigation", async () => {
     const dispatchSpy = vi.spyOn(window, "dispatchEvent");
     const feedRecords = [
       record({ id: "feed-1", kind: "feed", title: "奖学金通知", body: "摘要一", source: "campus-feed", sourceLabel: "学工门户", groupId: "batch-1", actionTarget: { viewId: "campus-feed", entityId: "item-1" } }),
@@ -127,7 +133,15 @@ describe("NotificationCenter", () => {
     fireEvent.click(screen.getByRole("button", { name: /学工门户/ }));
     fireEvent.click(screen.getByRole("button", { name: /奖学金通知/ }));
     await waitFor(() => expect(bridge.markRead).toHaveBeenCalledWith("feed-1"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "未读" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.queryByRole("button", { name: /奖学金通知/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "资讯详情：奖学金通知" })).toBeTruthy();
     expect(screen.getByText("摘要一")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "未读" }));
+    expect(screen.queryByRole("region", { name: "资讯详情：奖学金通知" })).toBeNull();
+    expect(screen.getByText("活动通知")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    fireEvent.click(screen.getByRole("button", { name: /奖学金通知/ }));
 
     fireEvent.click(screen.getByRole("button", { name: "查看详情" }));
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({
@@ -135,5 +149,81 @@ describe("NotificationCenter", () => {
       detail: { viewId: "campus-feed", entityId: "item-1" }
     }));
     await waitFor(() => expect(bridge.markHandled).toHaveBeenCalledWith("feed-1"));
+  });
+
+  it("separates read and unread records inside one feed group without losing either", async () => {
+    const bridge = createBridge([
+      record({ id: "feed-new", kind: "feed", title: "新通知", source: "campus-feed", sourceLabel: "学工门户", groupId: "batch-mix" }),
+      record({ id: "feed-old", kind: "feed", title: "已读通知", state: "read", source: "campus-feed", sourceLabel: "学工门户", groupId: "batch-mix" })
+    ]);
+    mountWithBridge(bridge);
+    await waitFor(() => expect(bridge.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+
+    expect(screen.queryByText("已读通知")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    fireEvent.click(screen.getByRole("button", { name: /学工门户/ }));
+    expect(screen.getByText("新通知")).toBeTruthy();
+    expect(screen.getByText("已读通知")).toBeTruthy();
+    expect(screen.getByText("未读 1 条 · 已读 1 条")).toBeTruthy();
+  });
+
+  it("sorts all notifications unread first, then by creation time", async () => {
+    const bridge = createBridge([
+      record({ id: "old-unread", title: "较早未读", createdAt: "2026-08-24T01:00:00.000Z" }),
+      record({ id: "new-read", title: "较新的已读", state: "read", createdAt: "2026-08-26T01:00:00.000Z" })
+    ]);
+    mountWithBridge(bridge);
+    await waitFor(() => expect(bridge.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+    expect(Array.from(document.querySelectorAll(".notification-summary strong"), (item) => item.textContent)).toEqual([
+      "较早未读", "较新的已读"
+    ]);
+  });
+
+  it("resets the view to unread after Escape or an outside click", async () => {
+    const bridge = createBridge([record(), record({ id: "n-2", title: "已读通知", state: "read" })]);
+    mountWithBridge(bridge);
+    await waitFor(() => expect(bridge.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    fireEvent.click(screen.getByRole("button", { name: "已读" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    expect(screen.getByRole("button", { name: "未读" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "已读" }));
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    expect(screen.getByRole("button", { name: "未读" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("clears selections when the active filter changes", async () => {
+    const bridge = createBridge([record(), record({ id: "n-2", title: "已读通知", state: "read" })]);
+    mountWithBridge(bridge);
+    await waitFor(() => expect(bridge.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    fireEvent.click(screen.getByRole("button", { name: "多选" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "选择通知：测试通知" }));
+    fireEvent.click(screen.getByRole("button", { name: "已读" }));
+    expect(screen.queryByRole("button", { name: "批量处理" })).toBeNull();
+    expect(bridge.batchMark).not.toHaveBeenCalled();
+  });
+
+  it("paginates long notification lists while keeping older items reachable", async () => {
+    const bridge = createBridge(Array.from({ length: 15 }, (_, index) => record({
+      id: `n-${index}`,
+      title: `未读通知 ${index}`,
+      createdAt: new Date(Date.now() - (15 - index) * 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString()
+    })));
+    mountWithBridge(bridge);
+    await waitFor(() => expect(bridge.load).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /通知/ }));
+    expect(screen.getByText("未读通知 14")).toBeTruthy();
+    expect(screen.queryByText("未读通知 2")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "加载更多（还有 3 条）" }));
+    expect(screen.getByText("未读通知 2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /加载更多/ })).toBeNull();
   });
 });

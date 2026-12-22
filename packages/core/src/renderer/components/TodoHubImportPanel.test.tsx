@@ -37,6 +37,21 @@ const todoBridge = (overrides: Partial<TodoHubBridge> = {}): TodoHubBridge => ({
 });
 
 describe("TodoHubImportPanel", () => {
+  it("offers the detected local database up front and connects only after a click", async () => {
+    const bridge = todoBridge({ load: vi.fn(async () => ({ ...connection("account-a", false), suggestedAvailable: true })) });
+    render(<TodoHubImportPanel bridge={bridge} accountId="account-a" onImported={vi.fn()} />);
+    const connect = await screen.findByRole("button", { name: "连接本地 TodoHub" });
+    expect(screen.getByText("已找到本地 TodoHub")).toBeTruthy();
+    expect(screen.getByText(paths.databasePath)).toBeTruthy();
+    expect(bridge.configure).not.toHaveBeenCalled();
+    expect(bridge.preview).not.toHaveBeenCalled();
+    fireEvent.click(connect);
+    await waitFor(() => expect(bridge.configure).toHaveBeenCalledWith({ ...paths, expectedAccountId: "account-a" }));
+    expect(await screen.findByText("本地候选库已连接")).toBeTruthy();
+    expect(bridge.preview).not.toHaveBeenCalled();
+    expect(bridge.importSelected).not.toHaveBeenCalled();
+  });
+
   it("saves connection settings explicitly, previews after refresh, then imports selected records into Inbox only", async () => {
     const bridge = todoBridge();
     const onImported = vi.fn();

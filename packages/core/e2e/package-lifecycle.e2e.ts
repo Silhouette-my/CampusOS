@@ -28,7 +28,7 @@ test("packaged app restart preserves encrypted Inbox, confirmed schedule, and re
     let page = await app.firstWindow({ timeout: 15_000 });
     attachRendererGuard(page);
     await prepareFixtureWorkspace(page);
-    await page.getByRole("tab", { name: "收件箱" }).click();
+    await page.getByRole("button", { name: "本地收件箱", exact: true }).click();
 
     const tools = await page.evaluate(() => window.campusos.hubTools!.status());
     expect(tools.available).toBe(true);
@@ -38,7 +38,8 @@ test("packaged app restart preserves encrypted Inbox, confirmed schedule, and re
     const body = "合成生命周期私密正文：仅验证加密持久化";
     const scheduledTitle = "清理后日程仍保留";
     const retainedTitle = "进程重启后保留的事项";
-    const inbox = page.getByRole("region", { name: "主动捕获与入箱", exact: true });
+    const inbox = page.getByRole("region", { name: "收件箱", exact: true });
+    await inbox.getByText("主动捕获与 AI 审核", { exact: true }).click();
     await inbox.getByLabel("捕获标题", { exact: true }).fill(scheduledTitle);
     await inbox.getByLabel("捕获原文", { exact: true }).fill(body);
     await inbox.getByRole("button", { name: "预览候选", exact: true }).click();
@@ -50,6 +51,8 @@ test("packaged app restart preserves encrypted Inbox, confirmed schedule, and re
     await inbox.getByLabel("候选日程开始", { exact: true }).fill("2026-10-22T17:00:00+08:00");
     await inbox.getByLabel("候选日程结束", { exact: true }).fill("2026-10-22T18:00:00+08:00");
     await inbox.getByRole("button", { name: "确认加入日程", exact: true }).click();
+    await inbox.getByLabel("入箱记录状态", { exact: true }).selectOption("processed");
+    await inbox.locator("li").filter({ hasText: record.title }).locator("details").locator("summary").click();
     await expect(inbox.locator("li").filter({ hasText: record.title }).getByText("已由你确认加入日程", { exact: true })).toBeVisible();
     const scheduledRecord = await page.evaluate(id => window.campusos.inbox!.load().then(state => state.records.find(item => item.id === id)!), record.id);
     expect(scheduledRecord.scheduledTaskId).toBeTruthy();
@@ -74,6 +77,7 @@ test("packaged app restart preserves encrypted Inbox, confirmed schedule, and re
     expect(workspaceLifecycle.afterDelete).toMatchObject({ id: record.id, linkedItemId: workspaceLifecycle.beforeDelete.linkedItemId, scheduledTaskId: scheduledRecord.scheduledTaskId, workspaceId: null, text: body });
     expect(workspaceLifecycle.workspaceStillPresent).toBe(false);
 
+    await inbox.getByLabel("入箱记录状态", { exact: true }).selectOption("open");
     await inbox.getByLabel("捕获标题", { exact: true }).fill(retainedTitle);
     await inbox.getByLabel("捕获原文", { exact: true }).fill("合成的未处理正文，重启后仍应保留。");
     await inbox.getByRole("button", { name: "预览候选", exact: true }).click();

@@ -9,6 +9,7 @@ import type {
   PluginCapability,
   PluginCapabilityBinding
 } from "@campusos/shared";
+import { copyAcademicTermMetadata } from "@campusos/shared";
 import * as cheerio from "cheerio";
 import { manifest } from "./manifest";
 
@@ -150,6 +151,13 @@ const collectUploadNames = (value: unknown): string[] => {
   });
 };
 
+const courseTermMetadata = (course: LearningCourseRecord) => ({
+  courseId: course.sourceId,
+  academicYearId: course.academicYearId,
+  semesterId: course.semesterId,
+  semesterName: course.semesterName
+});
+
 /**
  * 逐课 `activities` 响应里的作业型条目。上游把作业和课件放在同一个响应里，
  * 作业条目是 `type === "homework"`，截止时间在 `end_time`；此前我们只取 uploads
@@ -176,6 +184,7 @@ const collectHomeworkActivities = (
         sourceId,
         title: asText(item.title) || "未命名作业",
         courseName: course.name,
+        ...courseTermMetadata(course),
         dueAt: normalizeDueAt(item.end_time),
         description: description || null,
         attachments: collectUploadNames(item.uploads),
@@ -212,7 +221,7 @@ export const parseLearningAssessments = (examsBody: string, submittedBody: strin
   for (const value of exams) {
     const item = asRecord(value); const id = asText(item?.id);
     if (!item || !id || !isStudentTodo(item.published)) continue;
-    result.push({ sourceId: `quiz:${course.sourceId}:${id}`, activityType: "quiz", courseName: course.name,
+    result.push({ sourceId: `quiz:${course.sourceId}:${id}`, activityType: "quiz", courseName: course.name, ...courseTermMetadata(course),
       title: asText(item.title) || "未命名小测", startAt: normalizeDueAt(item.start_time), dueAt: normalizeDueAt(item.end_time), assessmentObservedAt: now,
       description: asText(item.description) ? htmlToPlainText(String(item.description)) : null,
       submissionStatus: submittedIds.has(id) ? "submitted" : "pending" });
@@ -223,20 +232,20 @@ export const parseLearningAssessments = (examsBody: string, submittedBody: strin
     const startAt = normalizeDueAt(item.start_at);
     const dueAt = normalizeDueAt(item.end_at) ?? normalizeDueAt(item.finish_at);
     if ((startAt && Date.parse(startAt) > Date.parse(now)) || (dueAt && Date.parse(dueAt) <= Date.parse(now))) continue;
-    result.push({ sourceId: `classroom:${course.sourceId}:${id}`, activityType: "classroom", courseName: course.name,
+    result.push({ sourceId: `classroom:${course.sourceId}:${id}`, activityType: "classroom", courseName: course.name, ...courseTermMetadata(course),
       title: asText(item.title) || "课堂互动", startAt, dueAt, assessmentObservedAt: now, submissionStatus: "unknown" });
   }
   return result;
 };
 
 /**
- * 一份作业一条记录：身份取「课程 + 标题」（同一门课同名作业视为同一份，避免老师改动 DDL
+ * 一份作业一条记录：身份取「课程 ID + 标题」（同一门课同名作业视为同一份，避免老师改动 DDL
  * 后上游返回两条从而在日历上跨天重复）。冲突时以**较晚的抓取/更新时间**为准：
  * 先比 `upstreamUpdatedAt`，再比 `dueAt`，保证改期后生成的是新 DDL 的那一条。
  * `sourceId` 保留获胜条目的 activity id，事件 id 稳定由投影层保证。
  */
 const assignmentIdentity = (item: LearningAssignmentRecord): string =>
-  `${item.activityType === "quiz" || item.activityType === "classroom" ? item.activityType : "homework"}|${item.courseName}|${item.title}`;
+  JSON.stringify([item.activityType ?? "homework", item.courseId ? ["course", item.courseId, item.title] : ["source", item.sourceId]]);
 
 const isNewerAssignment = (
   candidate: LearningAssignmentRecord,
@@ -260,7 +269,13 @@ const mergeAssignments = (
   homework: readonly LearningAssignmentRecord[]
 ): LearningAssignmentRecord[] => {
   const byIdentity = new Map<string, LearningAssignmentRecord>();
-  for (const item of [...todos, ...homework]) {
+  // Only a matching activity ID can attach a global todo to a known course.
+  const homeworkBySourceId = new Map(homework.map(item => [item.sourceId, item]));
+  const courseTodos = todos.map(item => {
+    const activity = homeworkBySourceId.get(item.sourceId);
+    return activity ? { ...item, ...copyAcademicTermMetadata(activity) } : item;
+  });
+  for (const item of [...courseTodos, ...homework]) {
     const key = assignmentIdentity(item);
     const existing = byIdentity.get(key);
     if (!existing || isNewerAssignment(item, existing)) {
@@ -524,9 +539,11 @@ export const createZjuLearningConnector = ({
       for (const item of previousAssignments?.assignments ?? []) {
         if (!previousBySourceId.has(item.sourceId)) previousBySourceId.set(item.sourceId, item);
         if (item.activityType !== "quiz" && item.activityType !== "classroom") continue;
-        const entries = previousAssessmentsByCourse.get(item.courseName) ?? [];
+        const courseId = item.courseId;
+        if (!courseId) continue;
+        const entries = previousAssessmentsByCourse.get(courseId) ?? [];
         entries.push(item);
-        previousAssessmentsByCourse.set(item.courseName, entries);
+        previousAssessmentsByCourse.set(courseId, entries);
       }
       let assessmentFailures = 0;
       const materials = (await mapWithConcurrency(courses, 4, async (course, index) => {
@@ -564,7 +581,10 @@ export const createZjuLearningConnector = ({
                 courseHomework.push(...parseLearningAssessments(exams.body, submitted.body, classrooms.body, course, updatedAt));
               } catch {
                 assessmentFailures++;
-                courseHomework.push(...(previousAssessmentsByCourse.get(course.name) ?? []));
+                const previous = previousAssessmentsByCourse.get(course.sourceId) ??
+                  (previousAssignments?.assignments ?? []).filter(item => !item.courseId &&
+                    (item.sourceId.startsWith(`quiz:${course.sourceId}:`) || item.sourceId.startsWith(`classroom:${course.sourceId}:`)));
+                courseHomework.push(...previous.map(item => ({ ...item, ...courseTermMetadata(course) })));
               }
             }
           }

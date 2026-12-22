@@ -4,7 +4,7 @@ import type { TodoHubBridge, TodoHubConnectionState, TodoHubPreview, TodoHubPrev
 import { Button } from "./ui/button";
 
 type Props = { bridge?: TodoHubBridge; accountId: string | null; disabled?: boolean; onImported: (state: HubInboxState) => void };
-type Filter = "open" | "all" | "done" | "ignored";
+type Filter = "open" | "all" | "done" | "ignored" | "imported";
 type RequestKind = "configure" | "preview" | "import" | "disconnect" | "disconnect-preview" | null;
 const PAGE_SIZE = 20;
 const sourceNames: Record<string, string> = { dingtalk: "钉钉", wechat: "微信", qq: "QQ", fixture: "合成数据" };
@@ -66,12 +66,22 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
     && databasePath === connection.connection?.databasePath;
   const visibleRows = useMemo(() => (preview?.rows ?? []).filter(row => {
     if (filter === "all") return true;
+    if (filter === "imported") return row.imported;
+    if (filter === "open") return row.status === "open" && !row.imported;
     return row.status === filter;
   }), [filter, preview]);
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / PAGE_SIZE));
   const visiblePage = Math.min(page, pageCount - 1);
   const pageRows = visibleRows.slice(visiblePage * PAGE_SIZE, (visiblePage + 1) * PAGE_SIZE);
   const selectedKeys = [...selected].filter(key => visibleRows.some(row => row.key === key && row.canImport && !row.imported && row.status === "open"));
+  const saveConnection = async (expectedAccountId: string, request: number): Promise<void> => {
+    const value = await bridge!.configure({ executablePath: executablePath.trim(), databasePath: databasePath.trim(), expectedAccountId });
+    if (currentAccount.current !== expectedAccountId || epoch.current !== request) return;
+    if (value.accountId !== expectedAccountId) throw new Error("ACCOUNT_CHANGED");
+    setConnection(value); setExecutablePath(value.connection?.executablePath ?? executablePath.trim());
+    setDatabasePath(value.connection?.databasePath ?? databasePath.trim()); setPreview(null); setSelected(new Set());
+    setNotice("连接已保存，点击读取候选预览查看本地消息。");
+  };
 
   const run = async (kind: Exclude<RequestKind, "disconnect-preview" | null>, action: (expectedAccountId: string, request: number) => Promise<void>): Promise<void> => {
     if (busyRef.current || disabled || !bridge || !accountId) return;
@@ -121,11 +131,17 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
   return <section className="panel-card grid gap-3" aria-labelledby="todohub-import-title">
     <div>
       <h3 id="todohub-import-title">本地聊天候选（TodoHub）</h3>
-      <p className="muted">只读已保存候选。刷新只载入预览；逐项导入后仍需在下方原文中核对并确认，才会加入待办。不会运行扫描或调用 AI。</p>
+      <p className="muted">钉钉、微信、QQ 的本地候选。读取预览后选择导入，不启动消息扫描。</p>
     </div>
     {!accountId ? <p role="status" className="muted">等待当前 CampusOS 账号。</p> : null}
     {error ? <p role="alert" className="panel-error">{error}</p> : null}
     {notice ? <p role="status" className="muted">{notice}</p> : null}
+    {connection ? <div className="todohub-connection-summary grid gap-2">
+      <strong>{connection.connection ? "本地候选库已连接" : connection.suggestedAvailable ? "已找到本地 TodoHub" : "连接已有的 TodoHub 候选库"}</strong>
+      <span className="meta-line" style={{ overflowWrap: "anywhere" }}>{connection.connection?.databasePath ?? connection.suggestedPaths.databasePath}</span>
+      {!connection.connection && connection.suggestedAvailable && executablePath === connection.suggestedPaths.executablePath && databasePath === connection.suggestedPaths.databasePath ? <Button className="justify-self-start" disabled={busy || disabled || !accountId} onClick={() => void run("configure", saveConnection)}>连接本地 TodoHub</Button> : null}
+      {!connection.connection && !connection.suggestedAvailable ? <p className="muted">在连接设置中核对命令和数据库路径。</p> : null}
+    </div> : null}
 
     <details>
       <summary>本地连接设置{!connection?.connection ? " · 未配置" : configuredPaths ? " · 已配置" : " · 修改未保存"}</summary>
@@ -137,14 +153,7 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
           setDatabasePath(event.target.value); setPreview(null); setSelected(new Set());
         }} placeholder={connection?.suggestedPaths.databasePath ?? "todohub.db 的绝对路径"} /></label>
         <div className="settings-actions">
-          <Button disabled={busy || disabled || !accountId || !executablePath.trim() || !databasePath.trim()} onClick={() => void run("configure", async (expectedAccountId, request) => {
-            const value = await bridge.configure({ executablePath: executablePath.trim(), databasePath: databasePath.trim(), expectedAccountId });
-            if (currentAccount.current !== expectedAccountId || epoch.current !== request) return;
-            if (value.accountId !== expectedAccountId) throw new Error("ACCOUNT_CHANGED");
-            setConnection(value); setExecutablePath(value.connection?.executablePath ?? executablePath.trim());
-            setDatabasePath(value.connection?.databasePath ?? databasePath.trim()); setPreview(null); setSelected(new Set());
-            setNotice("本地连接已保存。todohub 数据库不会被扫描或迁移。");
-          })}>保存连接</Button>
+          <Button disabled={busy || disabled || !accountId || !executablePath.trim() || !databasePath.trim()} onClick={() => void run("configure", saveConnection)}>保存连接</Button>
           <Button variant="outline" disabled={disabled || !accountId || !connection?.connection || (busy && requestKind.current !== "preview")} onClick={() => { if (busy) void disconnectDuringPreview(); else void run("disconnect", async (expectedAccountId, request) => {
             const value = await bridge.disconnect({ expectedAccountId });
             if (currentAccount.current !== expectedAccountId || epoch.current !== request) return;
@@ -158,7 +167,7 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
       </div>
     </details>
 
-    <div className="settings-actions">
+    {connection?.connection ? <div className="flex flex-wrap items-center gap-3">
       <Button disabled={busy || disabled || !accountId || !configuredPaths} onClick={() => void run("preview", async (expectedAccountId, request) => {
         setPreview(null); setSelected(new Set()); setPage(0);
         const value = await bridge.preview({ expectedAccountId });
@@ -166,11 +175,11 @@ export const TodoHubImportPanel = ({ bridge, accountId, disabled = false, onImpo
         if (value.accountId !== expectedAccountId) throw new Error("ACCOUNT_CHANGED");
         setPreview(value);
       })}>读取候选预览</Button>
-      {preview ? <label>显示<select aria-label="TodoHub来源状态筛选" value={filter} disabled={busy || disabled} onChange={event => { setFilter(event.target.value as Filter); setPage(0); }}><option value="open">待确认候选</option><option value="all">全部来源状态</option><option value="done">上游已完成</option><option value="ignored">上游已忽略</option></select></label> : null}
-    </div>
+      {preview ? <label>显示<select aria-label="TodoHub来源状态筛选" value={filter} disabled={busy || disabled} onChange={event => { setFilter(event.target.value as Filter); setPage(0); setSelected(new Set()); }}><option value="open">待导入</option><option value="imported">已导入</option><option value="all">全部来源状态</option><option value="done">上游已完成</option><option value="ignored">上游已忽略</option></select></label> : null}
+    </div> : null}
 
     {preview ? <>
-      <p className="meta-line">快照于 {new Date(preview.generatedAt).toLocaleString("zh-CN")} · {preview.rows.length} 项 · 有效至 {new Date(preview.expiresAt).toLocaleString("zh-CN")}</p>
+      <p className="meta-line">{visibleRows.length} 项 · 共 {preview.rows.length} 项 · 读取于 {new Date(preview.generatedAt).toLocaleString("zh-CN")}</p>
       {pageRows.length === 0 ? <p className="muted">此筛选下没有来源条目。</p> : <ul className="data-list" aria-label="TodoHub候选列表" style={{ maxHeight: 480, overflowY: "auto" }}>
         {pageRows.map(row => {
           const selectable = row.canImport && !row.imported && row.status === "open";

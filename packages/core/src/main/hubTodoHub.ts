@@ -113,10 +113,29 @@ export const createTodoHubController = (options: {
       protectedPayload: options.codec.encode(JSON.stringify(value))
     }, new Date(now()).toISOString());
   };
-  const stateFor = (accountId: string): TodoHubConnectionState => ({
-    accountId, connection: loadSource(accountId).connection,
-    suggestedPaths: { executablePath: join(options.home ?? homedir(), ".local", "bin", "todohub"), databasePath: join(options.home ?? homedir(), ".local", "share", "todohub", "todohub.db") }
-  });
+  const stateFor = async (accountId: string): Promise<TodoHubConnectionState> => {
+    const suggestedPaths = {
+      executablePath: join(options.home ?? homedir(), ".local", "bin", "todohub"),
+      databasePath: join(options.home ?? homedir(), ".local", "share", "todohub", "todohub.db")
+    };
+    const available = async (path: string, mode: number): Promise<boolean> => {
+      try {
+        if (!(await stat(path)).isFile()) return false;
+        await access(path, mode);
+        return true;
+      } catch (cause) {
+        const code = (cause as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "EACCES" || code === "EPERM") return false;
+        throw cause;
+      }
+    };
+    const checks = await Promise.all([
+      available(suggestedPaths.executablePath, constants.X_OK),
+      available(suggestedPaths.databasePath, constants.R_OK)
+    ]);
+    await account(accountId);
+    return { accountId, connection: loadSource(accountId).connection, suggestedPaths, suggestedAvailable: checks.every(Boolean) };
+  };
   const bridge: TodoHubBridge = {
     load: async () => stateFor(await account()),
     configure: async value => {

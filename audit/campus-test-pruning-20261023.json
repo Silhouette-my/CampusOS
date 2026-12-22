@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-23",
+  "scope": "Campus X test entry points and default CI gates",
+  "countingMethod": "TypeScript AST count of test/it call declarations; parameterized declarations count once, and Playwright expect assertions are not test declarations.",
+  "inventory": {
+    "beforeTestDeclarations": 1188,
+    "afterRemovedLowValueTestDeclarations": 1185,
+    "coreDefaultFiles": 54,
+    "coreDefaultDeclarations": 444,
+    "declarationsOutsideDefaultCore": 741,
+    "removedVitestDeclarations": 3,
+    "removedPlaywrightCssAssertions": 2
+  },
+  "ci": {
+    "retained": [
+      "pnpm typecheck",
+      "pnpm lint",
+      "pnpm test (the 54-file core regression suite)",
+      "pnpm build"
+    ],
+    "movedToManualEntryPoints": [
+      "pnpm test:full",
+      "pnpm test:coverage",
+      "pnpm --filter @campusos/core test:e2e"
+    ],
+    "removedPreparationOnlyStep": "pnpm --filter @campusos/core rebuild:electron (the E2E command performs the rebuild itself)",
+    "rationale": "Keep fast deterministic core contracts on every CI run; preserve the complete Vitest, coverage-threshold, and Electron end-to-end suites as explicit local/release checks rather than running all of them on every push and pull request."
+  },
+  "lowValueChecksRemoved": [
+    {
+      "path": "packages/core/src/renderer/lib/utils.test.ts",
+      "declarations": 2,
+      "reason": "Only asserted generic class-name concatenation and tailwind-merge behavior supplied by the dependency."
+    },
+    {
+      "path": "packages/core/src/renderer/components/AppIcon.test.tsx",
+      "declarations": 1,
+      "reason": "Compared internal SVG path strings; accessibility, size, and per-icon rendering checks remain."
+    },
+    {
+      "path": "packages/core/e2e/onboarding.e2e.ts",
+      "assertions": 2,
+      "reason": "Exact CSS display/background assertions were implementation-specific; onboarding content, authentication entry, and button behavior remain."
+    }
+  ],
+  "verification": {
+    "pnpm --filter @campusos/core test": "Could not start: Corepack attempted to fetch pnpm 10.29.2 from npm and the network tunnel denied the request.",
+    "node scripts/test.mjs --core (cwd packages/core)": {
+      "status": "all selected test declarations have passing evidence across the pre-fix core run and focused post-fix rerun; the single combined 54-file command was not repeated",
+      "previousElevatedRun": "54 files; 443 passed, 1 failed, no socket errors; the sole failure was the stale desk-calendar date fixture.",
+      "postFixEvidence": "The 53 other core files were green in the elevated core run (426 tests). After fixing the fixture range, the isolated deskCalendarHost file passed 18/18. Together these results cover all 54 selected files and 444 declarations.",
+      "remainingCaveat": "The full core command was not repeated after the focused test-only fix, per the requested narrow verification."
+    },
+    "sandboxBoundaryCheck": "Before permission approval, Unix-domain and loopback binds failed with EPERM. Re-running the host suite and core suite with Codex-approved local socket permission made all host tests pass and removed the download loopback timeout. No external network, proxy settings, or real accounts were used.",
+    "deskCalendarHostIsolation": "Confirmed the stale fixture by running both `node scripts/test.mjs src/main/deskCalendarHost.test.ts` and direct `node ./node_modules/vitest/vitest.mjs run src/main/deskCalendarHost.test.ts`; both failed identically at line 215. Fixed the test to pass the explicit deterministic interval 2026-09-01 through 2026-10-11, preserving all event assertions; the file then passed 18/18.",
+    "hostRecoveryAssertion": "Passed after local socket permission approval as part of the 14/14 hubLocalHost test pass.",
+    "rootTestFullWiring": "Added `pnpm test:full` with the same `npm --prefix packages/core rebuild better-sqlite3` pre-step as root `pnpm test` and `pnpm test:coverage`; verified package-script structure and that it delegates to the unfiltered core `test:full` runner. Command execution itself remains unavailable because Corepack cannot fetch pnpm in this environment.",
+    "vitestCLISelection": "Using Vitest 2.1.9 `parseCLI`: `--core`, `--core --reporter=dot`, and `--core --testNamePattern foo` parse to no positional filters and retain core selection; `--core src/main/databaseService.test.ts` parses that single file filter and overrides the core list. Original Vitest options remain unchanged.",
+    "explicitVitestFileFilter": "`node scripts/test.mjs --core src/main/databaseService.test.ts` selected exactly one file and passed 6/6; the Vitest parser keeps reporter/name-pattern options separate from file filters.",
+    "testSuiteFullRun": "Not run.",
+    "electronE2e": "Not run; remains a manual entry point."
+  },
+  "acceptanceBoundary": "All existing core, security, and feature tests remain available in the full/manual suites except the three explicitly listed low-value declarations. Every selected core test declaration has passing evidence across the core run and post-fix focused rerun; the complete command was not repeated after the deterministic fixture correction."
+}

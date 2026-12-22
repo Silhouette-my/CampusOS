@@ -36,8 +36,10 @@
 .notification-badge { display: inline-flex; min-width: 18px; justify-content: center; margin-left: 6px; border-radius: 999px; background: var(--accent); color: white; font-size: 11px; }
 .notification-popover { position: absolute; top: calc(100% + 8px); right: 0; width: min(380px, calc(100vw - 32px)); max-height: min(560px, calc(100dvh - 160px)); overflow-y: auto; scrollbar-gutter: stable; padding: 14px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--notification-panel-bg); box-shadow: var(--shadow-elevated); }
 .notification-popover > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; }
+.notification-popover > header > strong { flex: 0 0 auto; }
 .notification-header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .notification-filters { display: flex; gap: 3px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.notification-filters { flex-wrap: wrap; }
 .notification-filters button { min-height: 28px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink-soft); cursor: pointer; padding: 0 10px; font-size: 0.76rem; }
 .notification-filters button:hover,
 .notification-filters button.is-active { border-color: var(--line); background: var(--paper-deep); color: var(--ink); }
@@ -61,6 +63,11 @@
 .notification-source { color: var(--ink-faint); font-size: 11px; }
 .notification-detail-actions { display: flex; gap: 4px; }
 .notification-detail-actions svg { width: 14px; height: 14px; }
+.notification-preview { margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper-muted); }
+.notification-preview > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.notification-preview > header strong { min-width: 0; overflow-wrap: anywhere; }
+.notification-preview > header time { flex: 0 0 auto; color: var(--ink-faint); font-size: 11px; }
+.notification-preview > p { max-height: 180px; overflow-y: auto; margin: 10px 0; color: var(--ink-soft); font-size: 0.84rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notification-group { margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
 .notification-group-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 0; background: var(--paper-muted); color: var(--ink); padding: 8px 12px; text-align: left; cursor: pointer; }
 .notification-group-toggle:hover { background: var(--paper-deep); }

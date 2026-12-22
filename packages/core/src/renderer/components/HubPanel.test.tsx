@@ -35,6 +35,78 @@ const bridge = (overrides: Partial<HubBridge> = {}): HubBridge => ({
 });
 
 describe("HubPanel", () => {
+  it("isolates current, other, and unconfirmed terms without applying a recent-date filter to history", () => {
+    const termItem = (id: string, semesterName?: string) => makeItem(id, { assignment: { title: id, courseName: "Physics", dueAt: "2026-08-01T00:00:00Z", semesterName } });
+    const current = termItem("current", "2026-2027 秋冬学期");
+    current.assignment.dueAt = "2026-10-16T00:00:00Z";
+    const other = termItem("old", "2025-2026 秋冬学期");
+    const unknown = termItem("unknown");
+    render(<HubPanel hub={projection([current, other, unknown])} now={now} currentTermLabel="2026-2027 秋学期" />);
+    expect(screen.getByText("Physics: Lab current", { selector: "strong" })).toBeTruthy();
+    expect(screen.queryByText("Physics: Lab old", { selector: "strong" })).toBeNull();
+    expect(screen.queryByText("Physics: Lab unknown", { selector: "strong" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "其他学期 1" }));
+    expect(screen.getByText("Physics: Lab old", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByLabelText("显示事项")).toHaveProperty("value", "unarchived");
+    fireEvent.click(screen.getByRole("button", { name: "学期待确认 1" }));
+    expect(screen.getByText("Physics: Lab unknown", { selector: "strong" })).toBeTruthy();
+    expect(screen.queryByText("Physics: Lab old", { selector: "strong" })).toBeNull();
+  });
+
+  it("honors a requested unknown term scope and keeps linked mixed-term evidence out of the current view", () => {
+    const current = makeItem("current", { assignment: { title: "Lab", courseName: "Physics", dueAt: null, semesterName: "2026-2027 秋冬学期" } });
+    const old = makeItem("old", { assignment: { ...current.assignment, semesterName: "2025-2026 秋冬学期" } });
+    const mixed = makeItem("mixed", { linkedItemIds: ["current", "old"], linkedItems: [current, old], assignment: current.assignment });
+    const hub = projection([mixed]);
+    const { rerender } = render(<HubPanel hub={hub} now={now} currentTermLabel="2026-2027 秋学期" />);
+    expect(screen.queryByText("Physics: Lab mixed")).toBeNull();
+    rerender(<HubPanel hub={hub} now={now} currentTermLabel="2026-2027 秋学期" termScopeRequest={{ scope: "unknown", requestId: 1 }} />);
+    expect(screen.getByText("Physics: Lab mixed")).toBeTruthy();
+  });
+
+  it("previews selected groups before account-bound archive and restores every linked source", async () => {
+    const one = makeItem("one"); const two = makeItem("two");
+    const group = makeItem("one", { linkedItemIds: ["one", "two"], linkedItems: [one, two] });
+    const api = bridge({ mutate: vi.fn(async action => {
+      if (action.kind !== "work-batch") throw new Error("Unexpected action");
+      return projection([{ ...group, workState: action.state, linkedItems: group.linkedItems.map(item => ({ ...item, workState: action.state })) }]);
+    }) });
+    render(<HubPanel hub={projection([group])} bridge={api} now={now} />);
+    fireEvent.click(screen.getByRole("button", { name: "整理与归档" }));
+    fireEvent.click(screen.getByRole("button", { name: "选择已显示事项" }));
+    fireEvent.click(screen.getByRole("button", { name: "归档所选 1" }));
+    expect(api.mutate).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "归档确认" }).textContent).toContain("Physics: Lab one");
+    fireEvent.click(screen.getByRole("button", { name: "确认归档" }));
+    await waitFor(() => expect(api.mutate).toHaveBeenCalledWith({ kind: "work-batch", expectedAccountId: "account-a", itemIds: ["one", "two"], state: "archived" }));
+    await waitFor(() => expect(screen.queryByText("Physics: Lab one")).toBeNull());
+    fireEvent.change(screen.getByLabelText("显示事项"), { target: { value: "archived" } });
+    fireEvent.click(screen.getByRole("button", { name: "恢复待办" }));
+    await waitFor(() => expect(api.mutate).toHaveBeenLastCalledWith({ kind: "work-batch", expectedAccountId: "account-a", itemIds: ["one", "two"], state: "not_started" }));
+  });
+
+  it("invalidates an archive preview when its linked group changes, but not for an unrelated source refresh", async () => {
+    const one = makeItem("one"); const two = makeItem("two");
+    const linked = { ...one, linkedItemIds: ["one", "two"], linkedItems: [one, two] };
+    const api = bridge({ mutate: vi.fn(async () => projection([{ ...linked, workState: "archived" }])) });
+    const { rerender } = render(<HubPanel hub={projection([one, two])} bridge={api} now={now} />);
+    fireEvent.click(within(screen.getByText("Physics: Lab one", { selector: "strong" }).closest("li")!).getByRole("button", { name: "归档" }));
+    const confirm = () => screen.getByRole("button", { name: "确认归档" }) as HTMLButtonElement;
+    expect(confirm().disabled).toBe(false);
+    rerender(<HubPanel hub={projection([one, { ...two, label: "Refreshed unrelated item" }])} bridge={api} now={now} />);
+    expect(confirm().disabled).toBe(false);
+
+    rerender(<HubPanel hub={projection([linked])} bridge={api} now={now} />);
+    expect(confirm().disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain("关联事项已变化");
+    fireEvent.click(confirm());
+    expect(api.mutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(screen.getByRole("button", { name: "归档" }));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(api.mutate).toHaveBeenCalledWith({ kind: "work-batch", expectedAccountId: "account-a", itemIds: ["one", "two"], state: "archived" }));
+  });
+
   it("keeps work completion separate from an unverified submission claim and leaves unknown due dates explicit", () => {
     const hub = projection([makeItem("one", {
       workState: "done",

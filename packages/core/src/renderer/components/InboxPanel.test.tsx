@@ -2,6 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
 import type { AiAssistantExtractionResult, HubProjection } from "@campusos/shared";
 import type { CaptureInput, CapturePreview, HubInboxState } from "../../../../shared/src/hubInbox";
 import type { HubInboxBridge } from "../../shared/hubInboxBridge";
@@ -11,6 +12,14 @@ import { InboxPanel } from "./InboxPanel";
 import { proposeInboxCandidates } from "../../../../shared/src/hubInboxCandidates";
 
 afterEach(cleanup);
+
+const openCapture = (): void => { fireEvent.click(screen.getByText("主动捕获与 AI 审核")); };
+const openWorkspaceSettings = (): void => { fireEvent.click(screen.getByText("工作空间与原文清理")); };
+const openRecordDetails = (title: string): void => {
+  const row = screen.getByText(title, { exact: true }).closest("li");
+  if (!row) throw new Error(`Record row not found: ${title}`);
+  fireEvent.click(within(row).getByText("查看原文与处理详情"));
+};
 
 const emptyInbox = (): HubInboxState => ({ version: 1, accountId: "account-a", revision: 0, records: [], workspaces: [] });
 const preview = (input: CaptureInput): CapturePreview => ({
@@ -76,6 +85,7 @@ describe("InboxPanel capture and AI consent", () => {
     const assistant = assistantBridge(vi.fn(async () => result));
     render(<InboxPanel bridge={bridge} hub={courseProjection} assistant={assistant} />);
     await waitFor(() => expect(bridge.load).toHaveBeenCalledOnce());
+    openCapture();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "课程通知" } });
     fireEvent.change(screen.getByLabelText("捕获原文"), { target: { value: raw } });
     fireEvent.click(screen.getByLabelText(/允许把当前这段原文/));
@@ -99,6 +109,7 @@ describe("InboxPanel capture and AI consent", () => {
     result.intents[0]!.intent = "cancel";
     render(<InboxPanel bridge={bridge} hub={courseProjection} assistant={assistantBridge(vi.fn(async () => result))} />);
     await waitFor(() => expect(bridge.load).toHaveBeenCalledOnce());
+    openCapture();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "调整通知" } });
     fireEvent.change(screen.getByLabelText("捕获原文"), { target: { value: result.sourceText } });
     fireEvent.click(screen.getByLabelText(/允许把当前这段原文/));
@@ -175,6 +186,8 @@ describe("InboxPanel capture and AI consent", () => {
     const state: HubInboxState = { ...emptyInbox(), revision: 3, records: [{ ...preview({ text: "合成原文", title: "已完成记录", source: "manual" }), id: "record-1", capturedAt: "2026-10-15T00:00:00Z", processed: true, workspaceId: null, linkedItemId: null, scheduledTaskId: "task-1" }] };
     const bridge = inboxBridge({ load: vi.fn(async () => state) });
     render(<InboxPanel bridge={bridge} />);
+    openWorkspaceSettings();
+    fireEvent.change(screen.getByLabelText("入箱记录状态"), { target: { value: "processed" } });
     await screen.findByText("已完成记录");
     fireEvent.click(screen.getByRole("button", { name: "预览清理已处理记录" }));
     const confirm = screen.getByRole("region", { name: "入箱管理确认" });
@@ -192,6 +205,102 @@ describe("InboxPanel capture and AI consent", () => {
     expect(bridge.schedule).not.toHaveBeenCalled();
   });
 
+  it("shows unprocessed records first, restores processed records on demand, and keeps source text in per-record details", async () => {
+    const open = { ...preview({ text: "新原文", title: "待处理记录", source: "manual" as const }), id: "open-record", capturedAt: "2026-10-27T00:00:00Z", processed: false, workspaceId: null, linkedItemId: null, scheduledTaskId: null };
+    const done = { ...preview({ text: "已核对原文", title: "已处理记录", source: "manual" as const }), id: "done-record", capturedAt: "2026-10-26T00:00:00Z", processed: true, workspaceId: null, linkedItemId: null, scheduledTaskId: null };
+    let latest: HubInboxState = { ...emptyInbox(), records: [done, open] };
+    const bridge = inboxBridge({
+      load: vi.fn(async () => latest),
+      mutate: vi.fn(async action => {
+        if (action.kind === "process" && action.id === open.id) latest = { ...latest, revision: latest.revision + 1, records: [done, { ...open, processed: action.processed }] };
+        return latest;
+      })
+    });
+    render(<InboxPanel bridge={bridge} />);
+    await screen.findByText(open.title);
+    expect(screen.queryByText(done.title)).toBeNull();
+    expect(screen.getByRole("button", { name: "标记已处理" })).toBeTruthy();
+    const openRow = screen.getByText(open.title, { exact: true }).closest("li");
+    expect(within(openRow!).getByText("查看原文与处理详情").closest("details")?.open).toBe(false);
+    fireEvent.change(screen.getByLabelText("入箱记录状态"), { target: { value: "processed" } });
+    expect(await screen.findByText(done.title)).toBeTruthy();
+    expect(screen.queryByText(open.title)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "恢复未处理" }));
+    await waitFor(() => expect(screen.queryByText(open.title)).toBeNull());
+    fireEvent.change(screen.getByLabelText("入箱记录状态"), { target: { value: "open" } });
+    const restored = await screen.findByText(open.title, { exact: true });
+    expect(within(restored.closest("li")!).getByRole("button", { name: "标记已处理" })).toBeTruthy();
+  });
+
+  it("requires confirmation before deleting an Inbox record and keeps the original when cancelled", async () => {
+    const record = { ...preview({ text: "需要保留的原文", title: "可删除记录", source: "manual" as const }), id: "record-delete", capturedAt: "2026-10-27T00:00:00Z", processed: false, workspaceId: null, linkedItemId: null, scheduledTaskId: null };
+    const bridge = inboxBridge({ load: vi.fn(async () => ({ ...emptyInbox(), records: [record] })) });
+    render(<InboxPanel bridge={bridge} />);
+    const row = (await screen.findByText(record.title, { exact: true })).closest("li");
+    if (!row) throw new Error("Inbox row not found");
+    fireEvent.click(within(row).getByRole("button", { name: "删除入箱原文…" }));
+    expect(bridge.mutate).not.toHaveBeenCalled();
+    expect(within(row).getByText(/已生成的日程和关联事项会保留/)).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "取消" }));
+    expect(bridge.mutate).not.toHaveBeenCalled();
+    expect(within(row).getByText(record.title)).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "删除入箱原文…" }));
+    fireEvent.click(within(row).getByRole("button", { name: "确认删除原文" }));
+    await waitFor(() => expect(bridge.mutate).toHaveBeenCalledWith({ kind: "delete", id: record.id }));
+  });
+
+  it("preserves an open candidate editor across explicit processing and filter changes", async () => {
+    const input = { title: "课程通知", text: "交报告\n提交实验记录", source: "manual" as const };
+    const candidates = proposeInboxCandidates(input).map((candidate, index) => ({ ...candidate, id: `candidate-${index + 1}`, scheduledTaskId: null }));
+    const record = { ...preview(input), id: "candidate-record", capturedAt: "2026-10-27T00:00:00Z", processed: false, workspaceId: null, linkedItemId: null, scheduledTaskId: null, candidates };
+    let latest: HubInboxState = { ...emptyInbox(), revision: 1, records: [record] };
+    const bridge = inboxBridge({
+      load: vi.fn(async () => latest),
+      adoptCandidate: vi.fn(async ({ candidateId }: { candidateId: string }) => {
+        latest = {
+          ...latest,
+          revision: latest.revision + 1,
+          records: latest.records.map(item => item.id !== record.id ? item : {
+            ...item,
+            processed: item.processed,
+            candidates: item.candidates?.map(candidate => candidate.id === candidateId ? { ...candidate, scheduledTaskId: "task-adopted" } : candidate)
+          })
+        };
+        return latest;
+      }),
+      mutate: vi.fn(async action => {
+        if (action.kind === "process" && action.id === record.id) {
+          latest = { ...latest, revision: latest.revision + 1, records: latest.records.map(item => item.id === record.id ? { ...item, processed: action.processed } : item) };
+        }
+        return latest;
+      })
+    });
+    render(<InboxPanel bridge={bridge} />);
+    const row = (await screen.findByText(input.title, { exact: true })).closest("li");
+    if (!row) throw new Error("Inbox record row not found");
+    fireEvent.click(within(row).getByText("查看原文与处理详情"));
+    fireEvent.click(within(row).getByRole("button", { name: "整理为待办（2）" }));
+
+    fireEvent.change(screen.getByLabelText("交报告 的计划开始"), { target: { value: "2026-10-28T09:00" } });
+    fireEvent.change(screen.getByLabelText("交报告 的计划结束"), { target: { value: "2026-10-28T11:00" } });
+    fireEvent.change(screen.getByLabelText("交报告 的事项标题"), { target: { value: "第一条已确认" } });
+    fireEvent.change(screen.getByLabelText("提交实验记录 的事项标题"), { target: { value: "第二条未保存草稿" } });
+    fireEvent.change(screen.getByLabelText("提交实验记录 的课程"), { target: { value: "秋季课程草稿" } });
+    fireEvent.click(within(screen.getByRole("region", { name: "交报告 候选" })).getByRole("button", { name: "确认加入待办" }));
+
+    await waitFor(() => expect(bridge.adoptCandidate).toHaveBeenCalledOnce());
+    expect(latest.records[0]?.processed).toBe(false);
+    expect(latest.records[0]?.candidates?.every(candidate => candidate.scheduledTaskId !== null)).toBe(false);
+    fireEvent.click(within(row).getByRole("button", { name: "标记已处理" }));
+    await waitFor(() => expect(bridge.mutate).toHaveBeenCalledWith({ kind: "process", id: record.id, processed: true }));
+    expect(row).not.toBeVisible();
+    expect(latest.records[0]?.processed).toBe(true);
+    fireEvent.change(screen.getByLabelText("入箱记录状态"), { target: { value: "processed" } });
+
+    expect(await screen.findByLabelText("提交实验记录 的事项标题")).toHaveProperty("value", "第二条未保存草稿");
+    expect(screen.getByLabelText("提交实验记录 的课程")).toHaveProperty("value", "秋季课程草稿");
+  });
+
   it("counts candidate-created tasks when previewing evidence cleanup and prevents rescheduling the whole record", async () => {
     const input = { text: "已确认的实验报告", title: "合成通知记录", source: "manual" as const };
     const state: HubInboxState = { ...emptyInbox(), revision: 2, records: [{ ...preview(input), id: "record-candidates", capturedAt: "2026-10-25T00:00:00Z", processed: true, workspaceId: null, linkedItemId: null, scheduledTaskId: null,
@@ -199,7 +308,10 @@ describe("InboxPanel capture and AI consent", () => {
     }] };
     const bridge = inboxBridge({ load: vi.fn(async () => state) });
     render(<InboxPanel bridge={bridge} />);
+    openWorkspaceSettings();
+    fireEvent.change(screen.getByLabelText("入箱记录状态"), { target: { value: "processed" } });
     await screen.findByText(input.title);
+    openRecordDetails(input.title);
     expect(screen.getByRole("button", { name: "确认日程时间…" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "预览清理已处理记录" }));
     expect(within(screen.getByRole("region", { name: "入箱管理确认" })).getByText(/其中 1 条已有日程/)).toBeTruthy();
@@ -211,6 +323,7 @@ describe("InboxPanel capture and AI consent", () => {
     const state: HubInboxState = { ...emptyInbox(), revision: 2, records: [record], workspaces: [{ id: "workspace-1", name: "项目", kind: "project", itemIds: [] }] };
     const bridge = inboxBridge({ load: vi.fn(async () => state), mutate: vi.fn(async () => ({ ...state, revision: 3, workspaces: [], records: [{ ...record, workspaceId: null }] })) });
     render(<InboxPanel bridge={bridge} />);
+    openWorkspaceSettings();
     await screen.findByText("保留记录");
     fireEvent.change(screen.getByLabelText("入箱工作空间"), { target: { value: "workspace-1" } });
     fireEvent.click(screen.getByRole("button", { name: "预览移除工作空间" }));
@@ -224,6 +337,7 @@ describe("InboxPanel capture and AI consent", () => {
     const bridge = inboxBridge();
     render(<InboxPanel bridge={bridge} />);
     await waitFor(() => expect(bridge.load).toHaveBeenCalledTimes(1));
+    openCapture();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "物理报告" } });
     fireEvent.change(screen.getByLabelText("原文"), { target: { value: "请在周五前完成报告" } });
 
@@ -245,6 +359,7 @@ describe("InboxPanel capture and AI consent", () => {
     const assistant = assistantBridge();
     render(<InboxPanel bridge={bridge} hub={courseProjection} assistant={assistant} />);
     await waitFor(() => expect(bridge.load).toHaveBeenCalledTimes(1));
+    openCapture();
     fireEvent.click(screen.getByRole("button", { name: "查看已缓存资讯" }));
     expect(await screen.findByText("缓存资讯标题")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "本次手动内容" } });
@@ -279,6 +394,7 @@ describe("InboxPanel capture and AI consent", () => {
     const assistant = assistantBridge();
     render(<InboxPanel bridge={bridge} assistant={assistant} />);
     await waitFor(() => expect(bridge.load).toHaveBeenCalledTimes(1));
+    openCapture();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "报告" } });
     fireEvent.change(screen.getByLabelText("原文"), { target: { value: "原始内容" } });
     fireEvent.click(screen.getByRole("button", { name: "预览候选" }));
@@ -308,6 +424,7 @@ describe("InboxPanel capture and AI consent", () => {
     };
     const bridge = inboxBridge({ todoHub });
     render(<InboxPanel bridge={bridge} hub={courseProjection} />);
+    openCapture();
     fireEvent.change(screen.getByLabelText("捕获标题"), { target: { value: "我的草稿" } });
     fireEvent.change(screen.getByLabelText("原文"), { target: { value: "保留在此的人工原文" } });
     fireEvent.click(await screen.findByRole("button", { name: "读取候选预览" }));
@@ -335,6 +452,7 @@ describe("InboxPanel capture and AI consent", () => {
     const saved = { ...emptyInbox(), records: [inboxRecord] };
     render(<InboxPanel bridge={inboxBridge({ load: vi.fn(async () => saved) })} />);
     await screen.findByText("作业候选");
+    openRecordDetails("作业候选");
     const provenance = screen.getByText((_, element) => element?.tagName === "P" && (element.textContent ?? "").includes("来源：钉钉 · 课程群"));
     expect(provenance.textContent).toContain("10月31日前");
     expect(provenance.textContent).toContain("报名表.xlsx");
@@ -368,6 +486,7 @@ describe("InboxPanel capture and AI consent", () => {
     };
     const bridge = inboxBridge({ todoHub, load: vi.fn().mockResolvedValueOnce(emptyInbox()).mockResolvedValueOnce(refreshed) });
     const { rerender } = render(<InboxPanel bridge={bridge} hub={courseProjection} />);
+    openCapture();
     await screen.findByText("本地聊天候选（TodoHub）");
     fireEvent.click(screen.getByRole("button", { name: "读取候选预览" }));
     await screen.findByLabelText("选择候选：待确认候选");

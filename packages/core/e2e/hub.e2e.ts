@@ -35,10 +35,29 @@ test("isolated macOS fixture discovers an assignment, preserves work/submission 
     await prepareFixtureWorkspace(page);
     await page.getByRole("tab", { name: "作业核验" }).click();
     const panel = page.getByRole("region", { name: "作业核验", exact: true });
+    await panel.getByRole("group", { name: "作业学期范围" }).getByRole("button", { name: /学期待确认/ }).click();
     await expect(panel).toBeVisible();
     const title = page.locator("strong").filter({ hasText: /^合成物理课程: 合成实验报告$/ });
     await expect(panel.locator("strong").filter({ hasText: /^合成物理课程: 合成实验报告$/ })).toBeVisible();
     const item = panel.locator("li").filter({ has: title });
+    const sourceBeforeArchive = await page.evaluate(async () => {
+      const item = (await window.campusos.hub!.load())!.items.find(item => item.assignment.title === "合成实验报告")!;
+      return { id: item.id, evidence: item.submissionEvidence, observation: item.sourceObservation };
+    });
+    await item.getByRole("button", { name: "归档", exact: true }).click();
+    await panel.getByRole("region", { name: "归档确认" }).getByRole("button", { name: "确认归档", exact: true }).click();
+    await expect(item).toHaveCount(0);
+    await panel.getByLabel("显示事项", { exact: true }).selectOption("archived");
+    await expect(item.getByText("本地进度：已归档", { exact: true })).toBeVisible();
+    const archived = await page.evaluate(async id => (await window.campusos.hub!.load())!.items.find(item => item.id === id)!, sourceBeforeArchive.id);
+    expect(archived.shouldRemind).toBe(false);
+    expect(archived.submissionEvidence).toEqual(sourceBeforeArchive.evidence);
+    expect(archived.sourceObservation).toEqual(sourceBeforeArchive.observation);
+    await item.getByRole("button", { name: "恢复待办", exact: true }).click();
+    await expect(item).toHaveCount(0);
+    await panel.getByRole("group", { name: "作业学期范围" }).getByRole("button", { name: /学期待确认/ }).click();
+    await panel.getByLabel("显示事项", { exact: true }).selectOption("recent");
+    await expect(item.getByText("本地进度：未开始", { exact: true })).toBeVisible();
     await item.getByRole("button", { name: "标记完成", exact: true }).click();
     await expect(item).toHaveCount(0);
     await panel.getByLabel("显示事项", { exact: true }).selectOption("all");
@@ -60,6 +79,7 @@ test("isolated macOS fixture discovers an assignment, preserves work/submission 
     await expect(page.locator(".todo-section").getByText("合成实验报告 - 合成物理课程", { exact: true })).toHaveCount(0);
     await page.reload();
     await page.getByRole("tab", { name: "作业核验" }).click();
+    await panel.getByRole("group", { name: "作业学期范围" }).getByRole("button", { name: /学期待确认/ }).click();
     await panel.getByLabel("显示事项", { exact: true }).selectOption("all");
     await item.locator("details").locator("summary").click();
     await expect(item.getByText(/平台状态：来源观察：已提交/)).toBeVisible();

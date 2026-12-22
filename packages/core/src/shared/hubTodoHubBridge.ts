@@ -6,6 +6,8 @@ export type TodoHubConnectionState = {
   accountId: string;
   connection: TodoHubPaths | null;
   suggestedPaths: TodoHubPaths;
+  /** Only filesystem metadata is checked; the candidate database is not opened. */
+  suggestedAvailable?: boolean;
 };
 export type TodoHubPreviewRow = TodoHubItem & {
   imported: boolean;

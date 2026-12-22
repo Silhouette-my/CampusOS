@@ -21,6 +21,7 @@ import { usePluginHost } from "./hooks/usePluginHost";
 import { buildActivityItems } from "./lib/pluginNavigation";
 import { loadPluginComponent } from "./lib/pluginHost";
 import { DashboardView } from "./views/DashboardView";
+import { InboxPanel } from "./components/InboxPanel";
 import { ExtensionsView } from "./views/ExtensionsView";
 import { SettingsView } from "./views/SettingsView";
 import {
@@ -269,6 +270,18 @@ export const App = (): JSX.Element => {
         hubAx={window.campusos?.hubAx}
         assistant={window.campusos?.assistant}
       />
+    );
+  } else if (activeView === "local-inbox") {
+    content = (
+      <section className="page-shell">
+        <header className="page-heading"><h1>本地收件箱</h1></header>
+        <InboxPanel
+          key={workspace.snapshot?.hub?.accountId ?? "local"}
+          bridge={window.campusos?.inbox}
+          hub={workspace.snapshot?.hub}
+          assistant={window.campusos?.assistant}
+        />
+      </section>
     );
   } else if (activeView === "extensions") {
     content = (

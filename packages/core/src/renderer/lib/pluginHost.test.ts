@@ -43,6 +43,7 @@ describe("loadPlugins", () => {
     )).toBe(true);
     expect(buildActivityItems(plugins).map((item) => item.id)).toEqual([
       "dashboard",
+      "local-inbox",
       "academic",
       "schedule",
       "ai-assistant",
@@ -75,6 +76,7 @@ describe("loadPlugins", () => {
 
     expect(buildActivityItems(plugins).map((item) => item.id)).toEqual([
       "dashboard",
+      "local-inbox",
       "academic",
       "ai-assistant",
       "materials",

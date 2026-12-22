@@ -5,8 +5,39 @@ import {
   parseLearningCoursesResponse,
   parseLearningAssignmentsResponse
 } from "@campusos/plugin-zju-learning/main";
+import type { CapabilityPublication, LearningAssignmentsData, LearningMaterialsData } from "@campusos/shared";
 
 describe("zju learning connector", () => {
+  it("preserves course terms and never merges same-name homework across distinct courses", async () => {
+    const publications: CapabilityPublication<LearningAssignmentsData | LearningMaterialsData>[] = [];
+    const connector = createZjuLearningConnector({
+      loadAcademicProfileProof: async () => ({ studentId: "synthetic-account" }),
+      fetchAssignments: async () => ({ ok: true, body: JSON.stringify({ todo_list: [
+        { id: 501, title: "作业一", course_name: "物理", end_time: "2026-10-20 20:00:00", is_student: true },
+        { id: 999, title: "作业一", course_name: "物理", end_time: null, is_student: true }
+      ] }) }),
+      fetchSemesters: async () => ({ ok: true, body: JSON.stringify({ semesters: [
+        { id: 34, name: "2026-2027 秋冬学期" }, { id: 35, name: "2025-2026 秋冬学期" }
+      ] }) }),
+      fetchCoursesPage: async () => ({ ok: true, body: JSON.stringify({ pages: 1, courses: [
+        { id: 1, name: "物理", academic_year_id: 12, semester_id: 34 },
+        { id: 2, name: "物理", academic_year_id: 11, semester_id: 35 }
+      ] }) }),
+      fetchCourseActivities: async id => ({ ok: true, body: JSON.stringify({ activities: [
+        { id: id === "1" ? 501 : 502, type: "homework", title: "作业一", end_time: "2026-10-20 20:00:00" }
+      ] }) }),
+      loadCachedAssignments: async () => null, loadCachedMaterials: async () => null,
+      publish: async value => { publications.push(value); }, registerRefreshJob: () => () => undefined,
+      now: () => new Date("2026-10-14T00:00:00Z")
+    });
+    await connector.activate({ pluginId: connector.manifest.id, grantedPermissions: connector.manifest.permissions, bindings: {} });
+    const data = publications.find(value => value.capability === "learning.assignments@1")?.data as LearningAssignmentsData;
+    expect(data.assignments).toHaveLength(3);
+    expect(data.assignments.find(item => item.sourceId === "501")).toMatchObject({ courseId: "1", semesterName: "2026-2027 秋冬学期", academicYearId: "12", semesterId: "34" });
+    expect(data.assignments.find(item => item.sourceId === "502")).toMatchObject({ courseId: "2", semesterName: "2025-2026 秋冬学期" });
+    expect(data.assignments.find(item => item.sourceId === "999")?.semesterName).toBeUndefined();
+  });
+
   it("isolates malformed and non-student todos without inventing due dates", () => {
     const data = parseLearningAssignmentsResponse(JSON.stringify({
       todo_list: [
@@ -95,6 +126,7 @@ describe("zju learning connector", () => {
           sourceId: "501",
           title: "第一次作业",
           courseName: "短学期课程",
+          courseId: "99477", academicYearId: "12", semesterId: "34", semesterName: null,
           dueAt: "2026-07-20T12:00:00.000Z",
           description: null,
           attachments: [],
@@ -150,6 +182,7 @@ describe("zju learning connector", () => {
       sourceId: "501",
       title: "hw1",
       courseName: "短学期课程",
+      courseId: "99477", academicYearId: "12", semesterId: "34", semesterName: null,
       dueAt: "2026-07-20T12:00:00.000Z",
       description: null,
       attachments: [],

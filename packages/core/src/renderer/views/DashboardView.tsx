@@ -1,4 +1,5 @@
 import {
+  classifyAcademicTerm,
   formatCountdown,
   type CalendarEventPersonalization,
   type CampusCourseSession,
@@ -16,7 +17,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { HubPanel } from "../components/HubPanel";
+import { classifyHubItemTerm, HubPanel } from "../components/HubPanel";
 import type { HubBridge } from "../../shared/hubBridge";
 import { InboxPanel } from "../components/InboxPanel";
 import { HubToolsPanel } from "../components/HubToolsPanel";
@@ -171,6 +172,7 @@ export const DashboardView = ({
   const [activeSection, setActiveSection] = useState("today");
   const [visitedSections, setVisitedSections] = useState(["today"]);
   const [showCompletedCourses, setShowCompletedCourses] = useState(false);
+  const [termScopeRequest, setTermScopeRequest] = useState<{ scope: "current" | "other" | "unknown" | "all"; requestId: number }>();
 
   useEffect(() => {
     if (propCurrentDate) {
@@ -250,7 +252,19 @@ export const DashboardView = ({
     personalizations[`calendar:${deadline.id}`]?.completed ||
     personalizations[`deadline:${deadline.id}`]?.completed
   );
-  const recentDeadlines = deadlines.filter((deadline) => {
+  const isLearningAssignment = (deadline: CampusDeadline): boolean => deadline.kind === "assignment" && deadline.sourceId === "learning-platform";
+  const focusedDeadlines = deadlines.filter((deadline) => {
+    if (!isLearningAssignment(deadline)) return true;
+    const scope = classifyAcademicTerm(snapshot.term.label, deadline);
+    return scope === "current" || (scope === "unknown" && !snapshot.hub);
+  });
+  const unknownAssignments = snapshot.hub?.items.filter((item) => item.workState !== "archived" && classifyHubItemTerm(item, snapshot.term.label) === "unknown").length ?? 0;
+  const openTermScope = (scope: "other" | "unknown"): void => {
+    setTermScopeRequest((previous) => ({ scope, requestId: (previous?.requestId ?? 0) + 1 }));
+    setVisitedSections((sections) => sections.includes("assignments") ? sections : [...sections, "assignments"]);
+    setActiveSection("assignments");
+  };
+  const recentDeadlines = focusedDeadlines.filter((deadline) => {
     const due = Date.parse(deadline.dueAt);
     return !isDeadlineCompleted(deadline) && due >= now - 7 * DAY_MS && due <= now + 7 * DAY_MS;
   });
@@ -274,7 +288,7 @@ export const DashboardView = ({
   const isTodayInShanghai = (iso: string): boolean => {
     return shanghaiDateFormatter.format(new Date(iso)) === todayShanghaiKey;
   };
-  const todayDeadlines = deadlines.filter((deadline) => isTodayInShanghai(deadline.dueAt) && !isDeadlineCompleted(deadline));
+  const todayDeadlines = focusedDeadlines.filter((deadline) => isTodayInShanghai(deadline.dueAt) && !isDeadlineCompleted(deadline));
 
   const exportMarkdown = async (): Promise<void> => {
     setExportBusy(true);
@@ -401,6 +415,10 @@ export const DashboardView = ({
         <span>今日截止 <strong>{todayDeadlines.length}</strong></span>
         <Button variant="ghost" size="sm" onClick={openSchedule}>查看完整日程 →</Button>
       </div>
+      {inbox?.todoHub ? <div className="dashboard-local-source">
+        <div><strong>本地 TodoHub</strong><span>钉钉 · 微信 · QQ 候选与待处理消息</span></div>
+        <Button variant="outline" size="sm" onClick={() => window.dispatchEvent(new CustomEvent("campusos:navigate", { detail: "local-inbox" }))}>打开本地收件箱 →</Button>
+      </div> : null}
       <div className="dashboard-layout">
         <section className="content-section schedule-section" aria-labelledby="today-heading">
           <header className="section-heading">
@@ -484,6 +502,8 @@ export const DashboardView = ({
             </ol>
           )}
           {deadlines.length > 0 ? <Button variant="ghost" size="sm" onClick={openSchedule}>{recentDeadlines.length > PREVIEW_LIMIT ? `查看其余 ${recentDeadlines.length - PREVIEW_LIMIT} 项及完整日程 →` : "全部截止事项与历史 →"}</Button> : null}
+          {unknownAssignments > 0 ? <Button variant="outline" size="sm" onClick={() => openTermScope("unknown")}>学期待确认 {unknownAssignments} 项 →</Button> : null}
+          {snapshot.hub && deadlines.some((deadline) => isLearningAssignment(deadline) && classifyAcademicTerm(snapshot.term.label, deadline) === "other") ? <Button variant="ghost" size="sm" onClick={() => openTermScope("other")}>查看其他学期作业 →</Button> : null}
         </section>
         {upcomingMakeupDays.length > 0 || upcomingHolidays.length > 0 ? (
           <section className="content-section makeup-card" aria-labelledby="makeup-heading">
@@ -503,7 +523,7 @@ export const DashboardView = ({
         ) : null}
       </div>
         </TabsContent>
-        {visitedSections.includes("assignments") ? <TabsContent value="assignments" forceMount hidden={activeSection !== "assignments"}><HubPanel hub={snapshot.hub} bridge={hub} now={currentDate} /></TabsContent> : null}
+        {visitedSections.includes("assignments") ? <TabsContent value="assignments" forceMount hidden={activeSection !== "assignments"}><HubPanel hub={snapshot.hub} bridge={hub} now={currentDate} currentTermLabel={snapshot.term.label} termScopeRequest={termScopeRequest} /></TabsContent> : null}
         {visitedSections.includes("inbox") && inbox ? <TabsContent value="inbox" forceMount hidden={activeSection !== "inbox"}><InboxPanel key={snapshot.hub?.accountId ?? "local"} bridge={inbox} hub={snapshot.hub} assistant={assistant} /></TabsContent> : null}
         {visitedSections.includes("tools") ? <TabsContent value="tools" forceMount hidden={activeSection !== "tools"} className="dashboard-tools">
           {siteCapture ? <details><summary>网站采集</summary><SiteCapturePanel key={`sites:${snapshot.hub?.accountId ?? "local-manual"}`} bridge={siteCapture} accountId={snapshot.hub?.accountId ?? "local-manual"} /></details> : null}

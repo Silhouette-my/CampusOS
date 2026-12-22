@@ -1,4 +1,5 @@
 import type {
+  AcademicTermMetadata,
   AcademicCalendarQuarter,
   AcademicTimetableSeason,
   AcademicTimetableSession
@@ -45,6 +46,22 @@ export const academicSemesterKeyFromLabel = (label: string): string | null => {
   if (/春|夏/.test(standaloneTerm)) return `${year[1]}:2`;
   return null;
 };
+
+export type AcademicTermScope = "current" | "other" | "unknown";
+
+/** Only a source label with an academic year can prove the term; IDs and due dates cannot. */
+export const classifyAcademicTerm = (currentTermLabel: string, metadata: AcademicTermMetadata): AcademicTermScope => {
+  const current = academicSemesterKeyFromLabel(currentTermLabel);
+  const item = metadata.semesterName ? academicSemesterKeyFromLabel(metadata.semesterName) : null;
+  return !current || !item ? "unknown" : current === item ? "current" : "other";
+};
+
+export const copyAcademicTermMetadata = (metadata: AcademicTermMetadata): AcademicTermMetadata => ({
+  ...(metadata.courseId !== undefined ? { courseId: metadata.courseId } : {}),
+  ...(metadata.academicYearId !== undefined ? { academicYearId: metadata.academicYearId } : {}),
+  ...(metadata.semesterId !== undefined ? { semesterId: metadata.semesterId } : {}),
+  ...(metadata.semesterName !== undefined ? { semesterName: metadata.semesterName } : {})
+});
 
 export const formatAcademicSemesterLabel = (
   academicYearStart: number,

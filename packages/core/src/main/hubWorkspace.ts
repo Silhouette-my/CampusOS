@@ -1,4 +1,5 @@
 import type { CampusHubStateV1, CampusWorkspaceSnapshot, LearningAssignmentsData, CapabilityRecord } from "@campusos/shared";
+import { copyAcademicTermMetadata } from "@campusos/shared";
 import { deriveDeadlineEvents } from "@campusos/plugin-deadline-assistant/main";
 import { manifest as deadlineManifest } from "@campusos/plugin-deadline-assistant/manifest";
 import { mergeCalendarEventsIntoWorkspace } from "./campusWorkspaceCapabilities";
@@ -13,6 +14,7 @@ export const projectHubWorkspace = (snapshot: CampusWorkspaceSnapshot, state: Ca
       const submitted = evidence?.kind === "source_observed" && evidence.observedAt === item.sourceObservation.observedAt &&
         evidence.status === item.sourceObservation.submissionStatus && (evidence.status === "submitted" || evidence.status === "accepted");
       return { sourceId: item.source.sourceId, title: item.assignment.title, courseName: item.assignment.courseName,
+        ...copyAcademicTermMetadata(item.assignment),
         dueAt: item.assignment.dueAt, submissionStatus: submitted ? "submitted" : "unknown",
         activityType: item.assignment.activityType, startAt: item.assignment.startAt,
         description: item.assignment.description, attachments: item.assignment.attachments };

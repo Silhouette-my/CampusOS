@@ -238,7 +238,15 @@ export interface AcademicPracticeData {
   detailsAvailable: boolean;
 }
 
-export interface LearningAssignmentRecord {
+/** Source-owned course/term identity. Opaque IDs alone do not establish an academic year. */
+export interface AcademicTermMetadata {
+  courseId?: string;
+  academicYearId?: string | null;
+  semesterId?: string | null;
+  semesterName?: string | null;
+}
+
+export interface LearningAssignmentRecord extends AcademicTermMetadata {
   sourceId: string;
   title: string;
   courseName: string;
@@ -310,7 +318,7 @@ export interface LearningMaterialsData {
  */
 export type CalendarEventKind = "course" | "exam" | "assignment";
 
-export interface CalendarEventRecord {
+export interface CalendarEventRecord extends AcademicTermMetadata {
   id: string;
   originId: string;
   originCapability: PluginCapability;

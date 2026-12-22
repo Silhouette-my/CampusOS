@@ -12,6 +12,8 @@ import { TodoHubImportPanel } from "./TodoHubImportPanel";
 type ManagementPreview =
   | { kind: "cleanup"; accountId: string; revision: number; workspaceId: string | null; label: string; records: { id: string; title: string; scheduled: boolean }[] }
   | { kind: "workspace-delete"; accountId: string; revision: number; workspaceId: string; label: string; recordCount: number; itemCount: number };
+const RECORD_PAGE_SIZE = 20;
+const candidateEditorKey = (accountId: string, recordId: string): string => `${accountId}\u001f${recordId}`;
 
 export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge; hub?: HubProjection | null; assistant?: AiAssistantBridge }): JSX.Element => {
   const [state, setState] = useState<HubInboxState | null>(null);
@@ -29,6 +31,12 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
   const [news, setNews] = useState<Awaited<ReturnType<HubInboxBridge["cachedNews"]>>>([]);
   const [rename, setRename] = useState("");
   const [management, setManagement] = useState<ManagementPreview | null>(null);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [recordFilter, setRecordFilter] = useState<"open" | "processed" | "all">("open");
+  const [recordPage, setRecordPage] = useState(0);
+  const [deleteConfirmationId, setDeleteConfirmationId] = useState<string | null>(null);
+  const [visitedCandidateRecords, setVisitedCandidateRecords] = useState<Set<string>>(() => new Set());
   const activeAccountId = hub?.accountId ?? state?.accountId ?? null;
   const activeAccount = useRef(activeAccountId);
   const acting = useRef(false);
@@ -95,17 +103,41 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
     }
   };
   const records = state?.records.filter(record => !scope || record.workspaceId === scope) ?? [];
+  const visibleRecords = records
+    .filter(record => recordFilter === "all" || record.processed === (recordFilter === "processed"))
+    .sort((left, right) => right.capturedAt.localeCompare(left.capturedAt));
+  const pageCount = Math.max(1, Math.ceil(visibleRecords.length / RECORD_PAGE_SIZE));
+  const currentRecordPage = Math.min(recordPage, pageCount - 1);
+  const pageRecords = visibleRecords.slice(currentRecordPage * RECORD_PAGE_SIZE, (currentRecordPage + 1) * RECORD_PAGE_SIZE);
+  const accountId = state?.accountId ?? activeAccountId;
+  const visibleRecordIds = new Set(pageRecords.map(record => record.id));
+  const visitedRecords = state && accountId === state.accountId
+    ? state.records.filter(record => visitedCandidateRecords.has(candidateEditorKey(state.accountId, record.id)) && !visibleRecordIds.has(record.id))
+    : [];
+  const mountedRecords = [...pageRecords, ...visitedRecords];
   const workspace = state?.workspaces.find(item => item.id === scope);
   useEffect(() => { setRename(workspace?.name ?? ""); }, [workspace?.id, workspace?.name]);
   useEffect(() => { if (scope && state && !state.workspaces.some(item => item.id === scope)) setScope(""); }, [scope, state]);
   useEffect(() => { setManagement(null); setScheduleId(null); setScope(""); }, [state?.accountId]);
+  useEffect(() => { if (pending && (!activeAccountId || pending.accountId === activeAccountId)) setCaptureOpen(true); }, [pending, activeAccountId]);
+  useEffect(() => { setRecordPage(0); setDeleteConfirmationId(null); }, [recordFilter, scope, state?.accountId]);
   const managementStale = !!management && (management.accountId !== state?.accountId || management.revision !== state?.revision);
-  return <section className="content-section hub-panel" aria-labelledby="inbox-title">
-    <h2 id="inbox-title">主动捕获与入箱</h2>
-    <p className="page-copy">粘贴或选择文字文件，先预览再保存。原文只作为内容，不执行其中的指令；不会自动调用 AI 或读取剪贴板。</p>
+  return <section className="content-section hub-panel inbox-panel" aria-labelledby="inbox-title">
+    {bridge?.todoHub ? <TodoHubImportPanel bridge={bridge.todoHub} accountId={activeAccountId} disabled={busy} onImported={next => {
+      if (activeAccount.current !== next.accountId) return;
+      setState(current => {
+        if (current && current.accountId !== next.accountId) return current;
+        if (current && next.revision < current.revision) return current;
+        return next;
+      });
+    }} /> : null}
+    <div className="inbox-heading"><div><h2 id="inbox-title">收件箱</h2><p className="page-copy">未处理 {records.filter(record => !record.processed).length} · 已处理 {records.filter(record => record.processed).length}</p></div></div>
     {error ? <p role="alert" className="panel-error">{error}</p> : null}
     {pending && (!activeAccountId || pending.accountId === activeAccountId) ? <div className="panel-card grid gap-3" aria-label="外部待审核内容"><h3>送来的待审核内容</h3><p>{pending.title} · 有效至 {pending.expiresAt}</p><p>内容暂存于本次应用内存，尚未保存，也未交给 AI。主动载入后再确认入箱；忽略、过期或退出应用后丢弃。</p>{text ? <label><input type="checkbox" checked={replaceDraft} onChange={event => setReplaceDraft(event.target.checked)} />载入时替换当前未保存的草稿</label> : null}<div className="settings-actions"><Button disabled={!bridge || !state || busy || (!!text && !replaceDraft)} onClick={() => void act(async () => { try { const value = await bridge!.reviewPending({ id: pending.id, expectedAccountId: pending.accountId }); acceptPreview(value, pending.accountId); setAiConsent(false); setAiResult(null); } finally { setPending(await bridge!.pending()); setReplaceDraft(false); } })}>载入并预览待审核内容</Button><Button variant="outline" disabled={!bridge || busy} onClick={() => void act(async () => { await bridge!.discardPending({ id: pending.id, expectedAccountId: pending.accountId }); setPending(null); setReplaceDraft(false); })}>忽略待审核内容</Button></div></div> : null}
-    <div className="panel-card grid gap-3">
+    <details className="inbox-section" open={captureOpen} onToggle={event => setCaptureOpen(event.currentTarget.open)}>
+      <summary>主动捕获与 AI 审核</summary>
+      <p className="page-copy">粘贴或选择文字文件，先预览再保存。不会自动读取剪贴板或调用 AI。</p>
+      <div className="panel-card grid gap-3">
       <label>捕获标题<input aria-label="捕获标题" disabled={busy} value={title} onChange={event => { setTitle(event.target.value); setPreview(null); }} maxLength={300} /></label>
       <label>原文<textarea aria-label="捕获原文" disabled={busy} rows={4} value={text} onChange={event => { setText(event.target.value); if (!event.target.value) setSourceRef(undefined); setPreview(null); }} maxLength={65536} /></label>
       <div className="settings-actions">
@@ -124,16 +156,11 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
       </div> : null}
       {preview && draftAccountId === activeAccountId ? <div role="status"><strong>{preview.title}</strong><p>候选时间：{preview.proposedDueAt ?? "未知"}</p><p>{preview.warnings.join(" ")}</p>{preview.sourceRef ? <p>来源页面：{preview.sourceRef}</p> : null}
         <Button disabled={busy || !draftAccountId || state?.accountId !== draftAccountId} onClick={() => void act(async () => { await mutate({ kind: "confirm", expectedAccountId: draftAccountId!, input: { title: preview.title, text: preview.text, source: preview.source, ...(preview.sourceRef ? { sourceRef: preview.sourceRef } : {}) } }); setPreview(null); setText(""); setTitle(""); setSourceRef(undefined); setDraftAccountId(null); })}>确认保存到入箱</Button></div> : null}
-    </div>
-    {bridge?.todoHub ? <TodoHubImportPanel bridge={bridge.todoHub} accountId={activeAccountId} disabled={busy} onImported={next => {
-      if (activeAccount.current !== next.accountId) return;
-      setState(current => {
-        if (current && current.accountId !== next.accountId) return current;
-        if (current && next.revision < current.revision) return current;
-        return next;
-      });
-    }} /> : null}
-    <div className="panel-card grid gap-3">
+      </div>
+    </details>
+    <details className="inbox-section" open={workspaceOpen} onToggle={event => setWorkspaceOpen(event.currentTarget.open)}>
+      <summary>工作空间与原文清理</summary>
+      <div className="panel-card grid gap-3">
       <h3>课程与项目工作空间</h3>
       <div className="settings-actions"><input aria-label="工作空间名称" value={workspaceName} onChange={event => setWorkspaceName(event.target.value)} maxLength={100} />
         <select aria-label="工作空间类型" value={workspaceKind} onChange={event => setWorkspaceKind(event.target.value as "course" | "project")}><option value="course">课程</option><option value="project">项目</option></select>
@@ -158,7 +185,14 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
           setManagement(null);
         })}>{management.kind === "cleanup" ? "确认删除这些已处理记录" : "确认移除工作空间"}</Button><Button variant="outline" disabled={busy} onClick={() => setManagement(null)}>取消管理操作</Button></div>
       </div> : null}
-      <ul className="data-list">{records.map(record => <li className="data-row" key={record.id} style={{ flexWrap: "wrap" }}><div><strong>{record.title}</strong><p style={{ whiteSpace: "pre-wrap" }}>{record.text}</p>
+    </div>
+    </details>
+    <section aria-labelledby="inbox-records-title" className="inbox-records">
+      <header className="inbox-records-heading"><div><h3 id="inbox-records-title">记录</h3><p className="page-copy">最近导入与保存的记录</p></div><label>显示<select aria-label="入箱记录状态" value={recordFilter} onChange={event => setRecordFilter(event.target.value as typeof recordFilter)}><option value="open">未处理</option><option value="processed">已处理</option><option value="all">全部</option></select></label></header>
+      <ul className="data-list">{mountedRecords.map(record => {
+        const recordVisible = visibleRecordIds.has(record.id);
+        return <li className="data-row inbox-record" hidden={!recordVisible} key={candidateEditorKey(state?.accountId ?? "", record.id)} style={{ flexWrap: "wrap" }}><div className="inbox-record-main"><strong>{record.title}</strong><span className="meta-line">{record.processed ? "已处理" : "未处理"} · {new Date(record.capturedAt).toLocaleString("zh-CN")}{record.proposedDueAt ? ` · 候选时间 ${record.proposedDueAt}` : ""}</span>
+        <details className="inbox-record-details"><summary>查看原文与处理详情</summary><div><p style={{ whiteSpace: "pre-wrap" }}>{record.text}</p>
         <span className="meta-line">{record.processed ? "已处理" : "未处理"} · {record.capturedAt} · {record.proposedDueAt ?? "时间未知"}{/截止|考试|报名/.test(record.text) ? " · 建议关注" : ""}</span>
         {record.origin?.provider === "todohub" ? <p className="meta-line" style={{ overflowWrap: "anywhere" }}>
           来源：{record.origin.source === "dingtalk" ? "钉钉" : record.origin.source === "wechat" ? "微信" : record.origin.source === "qq" ? "QQ" : record.origin.source} · {record.origin.chatName || "未命名会话"} · 消息时间 {record.origin.messageAt}
@@ -167,14 +201,17 @@ export const InboxPanel = ({ bridge, hub, assistant }: { bridge?: HubInboxBridge
         </p> : null}
         {record.linkedItemId ? <p>关联事项：{hub?.items.find(item => item.id === record.linkedItemId)?.label ?? "来源当前不可见"}</p> : null}
         {record.scheduledTaskId ? <p>已由你确认加入日程</p> : null}
-      </div><div className="row-side"><select aria-label={`为${record.title}选择工作空间`} value={record.workspaceId ?? ""} disabled={busy} onChange={event => void act(async () => { await mutate({ kind: "assign", id: record.id, workspaceId: event.target.value || null, linkedItemId: record.linkedItemId }); })}><option value="">不分组</option>{state?.workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        {state && !record.scheduledTaskId ? <div className="inbox-candidate-review"><InboxCandidateReview record={record} accountId={state.accountId} revision={state.revision} bridge={bridge} disabled={busy} onOpen={() => setVisitedCandidateRecords(current => new Set(current).add(candidateEditorKey(state.accountId, record.id)))} onChanged={next => { if (activeAccount.current === next.accountId) setState(next); }} /></div> : null}
+      </div></details></div><div className="row-side"><select aria-label={`为${record.title}选择工作空间`} value={record.workspaceId ?? ""} disabled={busy} onChange={event => void act(async () => { await mutate({ kind: "assign", id: record.id, workspaceId: event.target.value || null, linkedItemId: record.linkedItemId }); })}><option value="">不分组</option>{state?.workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
         <select aria-label={`为${record.title}关联已有事项`} value={record.linkedItemId ?? ""} disabled={busy} onChange={event => void act(async () => { await mutate({ kind: "assign", id: record.id, workspaceId: record.workspaceId, linkedItemId: event.target.value || null }); })}><option value="">不关联</option>{hub?.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
         <Button size="xs" disabled={busy} onClick={() => void act(() => mutate({ kind: "process", id: record.id, processed: !record.processed }))}>{record.processed ? "恢复未处理" : "标记已处理"}</Button>
         <Button size="xs" variant="outline" disabled={busy || !!record.scheduledTaskId || !!record.candidates?.some(candidate => candidate.scheduledTaskId)} onClick={() => { setScheduleId(record.id); setStartAt(""); setEndAt(""); }}>确认日程时间…</Button>
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => void act(() => mutate({ kind: "delete", id: record.id }))}>删除入箱原文</Button>
-      </div>{state && !record.scheduledTaskId ? <div style={{ flexBasis: "100%", minWidth: 0 }}><InboxCandidateReview record={record} accountId={state.accountId} revision={state.revision} bridge={bridge} disabled={busy} onChanged={next => { if (activeAccount.current === next.accountId) setState(next); }} /></div> : null}</li>)}</ul>
-        {records.length === 0 ? <p className="muted">没有入箱记录。未采集不代表没有消息。</p> : null}
+        {deleteConfirmationId === record.id ? <div role="group" aria-label={`确认删除${record.title}`}><p>将删除这条入箱原文；已生成的日程和关联事项会保留。</p><Button size="xs" disabled={busy} onClick={() => void act(async () => { await mutate({ kind: "delete", id: record.id }); setDeleteConfirmationId(null); })}>确认删除原文</Button><Button size="xs" variant="outline" onClick={() => setDeleteConfirmationId(null)}>取消</Button></div> : <Button size="xs" variant="outline" disabled={busy} onClick={() => setDeleteConfirmationId(record.id)}>删除入箱原文…</Button>}
+        </div></li>;
+      })}</ul>
+        {visibleRecords.length === 0 ? <p className="muted">{recordFilter === "open" ? "没有未处理记录。" : recordFilter === "processed" ? "没有已处理记录。" : "没有入箱记录。"}</p> : null}
+        {visibleRecords.length > RECORD_PAGE_SIZE ? <div className="settings-actions"><Button variant="outline" disabled={currentRecordPage === 0} onClick={() => setRecordPage(value => Math.max(0, value - 1))}>上一页</Button><span className="meta-line">第 {currentRecordPage + 1} / {pageCount} 页</span><Button variant="outline" disabled={currentRecordPage + 1 >= pageCount} onClick={() => setRecordPage(value => Math.min(pageCount - 1, value + 1))}>下一页</Button></div> : null}
+    </section>
       {scheduleId ? <div className="grid gap-3"><p>确认以下时间后才新增日程。原文不会被复制到日程描述。</p><label>开始时间（含时区 ISO）<input aria-label="候选日程开始" value={startAt} onChange={event => setStartAt(event.target.value)} placeholder="2026-10-15T09:00:00+08:00" /></label><label>结束时间（含时区 ISO）<input aria-label="候选日程结束" value={endAt} onChange={event => setEndAt(event.target.value)} /></label><Button disabled={busy || !startAt || !endAt} onClick={() => void act(async () => { const record = state!.records.find(record => record.id === scheduleId)!; const next = await bridge!.schedule({ id: scheduleId, expectedRevision: state!.revision, title: record.title, startAt, endAt }); if (activeAccount.current === next.accountId) setState(next); setScheduleId(null); })}>确认加入日程</Button><Button variant="outline" onClick={() => setScheduleId(null)}>取消</Button></div> : null}
-    </div>
   </section>;
 };

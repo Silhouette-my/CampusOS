@@ -14,12 +14,15 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 test("renders the dashboard overview without renderer crashes across the loading transition", async () => {
   const testInfo = test.info();
   const userDataPath = await mkdtemp(join(tmpdir(), "campusos-dashboard-e2e-"));
+  const executablePath = process.env.CAMPUSOS_TEST_EXECUTABLE;
   const app = await electron.launch({
-    args: [join(packageRoot, "out/main/main.js"), `--user-data-dir=${userDataPath}`],
+    ...(executablePath ? { executablePath } : {}),
+    args: [...(executablePath ? [] : [join(packageRoot, "out/main/main.js")]), `--user-data-dir=${userDataPath}`],
     env: offlineFixtureEnvironment(userDataPath)
   });
 
   try {
+    if (executablePath) expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true);
     const page = await app.firstWindow({ timeout: 10_000 });
     page.setDefaultTimeout(15_000);
     // 守卫：渲染器任何未捕获异常 / console.error 立即失败测试。
@@ -32,16 +35,22 @@ test("renders the dashboard overview without renderer crashes across the loading
     // 总览（DashboardView）是默认视图；fixture 工作区应渲染出课程预览内容。
     await expect(page.getByRole("heading", { name: "今日课程" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "作业核验", exact: true })).not.toBeVisible();
-    await expect(page.getByRole("heading", { name: "主动捕获与入箱", exact: true })).not.toBeVisible();
+    await expect(page.getByRole("heading", { name: "收件箱", exact: true })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "打开本地收件箱 →", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("dashboard-focused.png"), fullPage: true, animations: "disabled" });
     await page.getByRole("tab", { name: "作业核验", exact: true }).click();
     await expect(page.getByRole("heading", { name: "作业核验", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("dashboard-assignments.png"), fullPage: true, animations: "disabled" });
     await page.getByRole("tab", { name: "收件箱", exact: true }).click();
-    await expect(page.getByRole("region", { name: "主动捕获与入箱", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "收件箱", exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "工具与连接", exact: true }).click();
     await expect(page.locator("summary").filter({ hasText: /^网站采集$/ })).toBeVisible();
     await page.getByRole("tab", { name: "今天", exact: true }).click();
+    await page.getByRole("button", { name: "打开本地收件箱 →", exact: true }).click();
+    await expect(page.getByLabel("主导航").getByRole("button", { name: "本地收件箱", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "本地聊天候选（TodoHub）", exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("local-inbox.png"), fullPage: true, animations: "disabled" });
+    await page.getByLabel("主导航").getByRole("button", { name: "总览", exact: true }).click();
     // The main view stays concise at a compact desktop size as well.
     await page.setViewportSize({ width: 1000, height: 760 });
     await page.screenshot({ path: testInfo.outputPath("dashboard-compact.png"), fullPage: true, animations: "disabled" });
@@ -75,6 +84,19 @@ test("renders the dashboard overview without renderer crashes across the loading
     await expect(page.getByRole("heading", { name: "设置", exact: true })).toBeVisible();
     await page.getByLabel("主导航").getByRole("button", { name: "总览" }).click();
     await expect(page.getByRole("heading", { name: "今日课程" })).toBeVisible();
+    await page.getByRole("button", { name: "通知中心", exact: true }).click();
+    const notificationPanel = page.getByRole("dialog", { name: "通知中心", exact: true });
+    await expect(notificationPanel.getByRole("button", { name: "未读", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(notificationPanel.locator(".notification-item").first()).toBeVisible();
+    await notificationPanel.getByRole("button", { name: "全部已读", exact: true }).click();
+    await expect(notificationPanel.getByText("没有未读通知", { exact: true })).toBeVisible();
+    await notificationPanel.getByRole("button", { name: "已读", exact: true }).click();
+    await expect(notificationPanel.locator(".notification-item").first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("notifications-read.png"), fullPage: true, animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "通知中心", exact: true }).click();
+    await expect(notificationPanel.getByRole("button", { name: "未读", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
     await page.screenshot({ path: testInfo.outputPath("dashboard-dark.png"), fullPage: true, animations: "disabled" });
   } finally {

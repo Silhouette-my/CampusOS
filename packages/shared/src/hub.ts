@@ -1,4 +1,4 @@
-import type { LearningAssignmentRecord } from "./pluginCapabilities";
+import type { AcademicTermMetadata, LearningAssignmentRecord } from "./pluginCapabilities";
 
 export type HubWorkState = "not_started" | "in_progress" | "done" | "archived";
 export type HubSubmissionStatus = "unknown" | "not_submitted" | "submitted" | "returned" | "accepted";
@@ -14,7 +14,7 @@ export type HubUserSubmissionClaim = Omit<HubSubmissionEvidence, "kind"> & { kin
 export type HubItem = {
   id: string;
   source: { connector: string; scope: string; sourceId: string };
-  assignment: { title: string; courseName: string; dueAt: string | null; activityType?: "homework" | "quiz" | "classroom"; startAt?: string | null; upstreamUpdatedAt?: string | null; sourceUrl?: string; description?: string | null; attachments?: string[] };
+  assignment: AcademicTermMetadata & { title: string; courseName: string; dueAt: string | null; activityType?: "homework" | "quiz" | "classroom"; startAt?: string | null; upstreamUpdatedAt?: string | null; sourceUrl?: string; description?: string | null; attachments?: string[] };
   workState: HubWorkState;
   submissionEvidence: HubSourceSubmissionEvidence | null;
   userSubmissionClaim?: HubUserSubmissionClaim;

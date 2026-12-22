@@ -8,6 +8,7 @@ import { hubProjection, loadHubState, mutateHubState, type HubStorage } from "./
 const id = z.string().min(1).max(2048);
 const actionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("work"), itemId: id, state: z.enum(["not_started", "in_progress", "done", "archived"]) }),
+  z.strictObject({ kind: z.literal("work-batch"), itemIds: z.array(id).min(1).max(1000), state: z.enum(["archived", "not_started"]), expectedAccountId: id }),
   z.strictObject({ kind: z.literal("claim"), itemId: id, status: z.enum(["submitted", "not_submitted"]) }),
   z.strictObject({ kind: z.literal("postpone"), itemId: id, until: z.iso.datetime({ offset: true }) }),
   z.strictObject({ kind: z.literal("link"), leftId: id, rightId: id }),

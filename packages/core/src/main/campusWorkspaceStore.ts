@@ -140,10 +140,14 @@ export const updateHubWorkFromCalendarCompletion = async (eventId: string, compl
 export const applyHubActionSideEffects = async (action?: HubAction, expectedAccountId?: string): Promise<void> => {
   const accountId = await currentHubAccountId();
   if (expectedAccountId && accountId !== expectedAccountId) throw new Error("ACCOUNT_CHANGED");
-  if (accountId && action?.kind === "work") {
-    const item = loadHubState(getOfficialDatabaseService(), accountId).items.find(item => item.id === action.itemId);
-    if (item) {
-      saveCalendarEventPersonalization(calendarHubEventId(item.source.sourceId), { completed: item.workState === "done" });
+  if (action?.kind === "work-batch" && action.expectedAccountId !== accountId) throw new Error("ACCOUNT_CHANGED");
+  if (accountId && (action?.kind === "work" || action?.kind === "work-batch")) {
+    const ids = new Set(action.kind === "work" ? [action.itemId] : action.itemIds);
+    const items = loadHubState(getOfficialDatabaseService(), accountId).items.filter(item => ids.has(item.id));
+    for (const item of items) {
+      saveCalendarEventPersonalization(calendarHubEventId(item.source.sourceId), { completed: item.workState === "done" || item.workState === "archived" });
+    }
+    if (items.length > 0) {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send("campusos:schedule:changed");
     }
   }

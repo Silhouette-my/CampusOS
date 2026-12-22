@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyHubSync, createHubState, projectHub } from "@campusos/shared";
+import { applyHubSync, createHubState, parseHubState, projectHub } from "@campusos/shared";
 import type { CampusWorkspaceSnapshot, HubSyncInput, LearningAssignmentRecord } from "@campusos/shared";
 import { projectHubWorkspace } from "./hubWorkspace";
 
@@ -29,6 +29,19 @@ const project = (state: ReturnType<typeof stateWithAssignment>, base = workspace
 };
 
 describe("Hub workspace projection", () => {
+  it("round-trips source term identity through the Hub journal, calendar, and deadline", () => {
+    const metadata = { courseId: "course-1", academicYearId: "12", semesterId: "34", semesterName: "2026-2027 秋冬学期" };
+    const state = applyHubSync(createHubState("account-a"), sync({ assignments: [assignment(metadata)] })).state;
+    const persisted = parseHubState(JSON.parse(JSON.stringify(state)));
+    expect(persisted.items[0]?.assignment).toMatchObject(metadata);
+    const projected = project(persisted);
+    expect(projected.calendarEvents?.[0]).toMatchObject(metadata);
+    expect(projected.deadlines[0]).toMatchObject(metadata);
+    // A later source result without term fields must not discard the known identity.
+    const next = applyHubSync(persisted, sync({ assignments: [assignment()] })).state;
+    expect(next.items[0]?.assignment).toMatchObject(metadata);
+  });
+
   it("retains the original deadline across a source gap and leaves missing submission status unknown", () => {
     const original = stateWithAssignment();
     const gapped = applyHubSync(original, sync({ coverage: "partial", gapDetected: true, assignments: [] })).state;

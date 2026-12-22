@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import type { NotificationActionTarget, NotificationRecord } from "../../shared/notificationBridge";
 import { Button } from "../components/ui/button";
 
 type NotificationFilter = "all" | "unread" | "read" | "feed" | "handled";
+const INITIAL_NOTIFICATION_LIMIT = 12;
 
 const relativeTime = (value: string): string => {
   const date = new Date(value);
@@ -41,14 +42,27 @@ export const NotificationCenter = (): JSX.Element | null => {
   const bridge = window.campusos?.notifications;
   const [open, setOpen] = useState(false);
   const [records, setRecords] = useState<NotificationRecord[]>([]);
-  const [filter, setFilter] = useState<NotificationFilter>("all");
+  const [filter, setFilter] = useState<NotificationFilter>("unread");
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [previewedFeed, setPreviewedFeed] = useState<NotificationRecord | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_NOTIFICATION_LIMIT);
   const [announcement, setAnnouncement] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const openChanged = useCallback((next: boolean): void => {
+    setOpen(next);
+    if (!next) {
+      setFilter("unread");
+      setSelecting(false);
+      setSelected(new Set());
+      setPreviewedFeed(null);
+      setExpandedGroups(new Set());
+      setVisibleLimit(INITIAL_NOTIFICATION_LIMIT);
+    }
+  }, []);
 
   const load = async (): Promise<void> => {
     if (bridge) setRecords(await bridge.load());
@@ -64,12 +78,12 @@ export const NotificationCenter = (): JSX.Element | null => {
     if (!open) return undefined;
     const close = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
-      setOpen(false);
+      openChanged(false);
       requestAnimationFrame(() => triggerRef.current?.focus());
     };
     const outside = (event: PointerEvent): void => {
       if (rootRef.current?.contains(event.target as Node)) return;
-      setOpen(false);
+      openChanged(false);
     };
     window.addEventListener("keydown", close);
     window.addEventListener("pointerdown", outside);
@@ -77,7 +91,7 @@ export const NotificationCenter = (): JSX.Element | null => {
       window.removeEventListener("keydown", close);
       window.removeEventListener("pointerdown", outside);
     };
-  }, [open]);
+  }, [open, openChanged]);
 
   const unreadCount = useMemo(() => records.filter((record) => record.state === "unread").length, [records]);
   const visible = useMemo(() => records.filter((record) => {
@@ -87,12 +101,16 @@ export const NotificationCenter = (): JSX.Element | null => {
     if (filter === "read") return record.state === "read";
     if (filter === "handled") return record.state === "handled";
     return record.source === "campus-feed" && (record.state === "unread" || record.state === "read");
+  }).sort((left, right) => {
+    const byState = Number(right.state === "unread") - Number(left.state === "unread");
+    return byState || Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id);
   }), [filter, records]);
+  const displayed = useMemo(() => visible.slice(0, visibleLimit), [visible, visibleLimit]);
 
   const groups = useMemo(() => {
     const result: NotificationGroup[] = [];
     const byId = new Map<string, NotificationGroup>();
-    for (const record of visible) {
+    for (const record of displayed) {
       const grouped = record.source === "campus-feed" && record.groupId;
       const id = grouped ? record.groupId! : `single:${record.id}`;
       let group = byId.get(id);
@@ -104,18 +122,7 @@ export const NotificationCenter = (): JSX.Element | null => {
       group.records.push(record);
     }
     return result;
-  }, [visible]);
-
-  const openChanged = (next: boolean): void => {
-    setOpen(next);
-    if (!next) {
-      setFilter("all");
-      setSelecting(false);
-      setSelected(new Set());
-      setExpanded(new Set());
-      setExpandedGroups(new Set());
-    }
-  };
+  }, [displayed]);
 
   const toggleSelection = (id: string): void => setSelected((current) => {
     const next = new Set(current);
@@ -125,14 +132,13 @@ export const NotificationCenter = (): JSX.Element | null => {
 
   const previewFeed = async (record: NotificationRecord): Promise<void> => {
     if (!bridge) return;
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(record.id)) next.delete(record.id); else next.add(record.id);
-      return next;
-    });
     if (record.state === "unread") {
-      setRecords(await bridge.markRead(record.id));
+      const updated = await bridge.markRead(record.id);
+      setRecords(updated);
+      setPreviewedFeed(updated.find((candidate) => candidate.id === record.id) ?? { ...record, state: "read" });
       setAnnouncement(`已读：${record.title}`);
+    } else {
+      setPreviewedFeed(record);
     }
   };
 
@@ -158,17 +164,18 @@ export const NotificationCenter = (): JSX.Element | null => {
   const ignore = async (record: NotificationRecord): Promise<void> => {
     if (!bridge) return;
     setRecords(await bridge.markHandled(record.id));
+    setPreviewedFeed(null);
     setAnnouncement(`已忽略：${record.title}`);
   };
 
   const batch = async (state: "read" | "unread" | "handled"): Promise<void> => {
-    if (!bridge || selected.size === 0) return;
-    setRecords(await bridge.batchMark([...selected], state));
+    const ids = [...selected].filter((id) => visible.some((record) => record.id === id));
+    if (!bridge || ids.length === 0) return;
+    setRecords(await bridge.batchMark(ids, state));
     setSelected(new Set());
   };
 
   const renderItem = (record: NotificationRecord): JSX.Element => {
-    const isExpanded = expanded.has(record.id);
     const feed = record.source === "campus-feed";
     return (
       <article className={`notification-item is-${record.state}${selecting && selected.has(record.id) ? " is-selected" : ""}`}>
@@ -181,23 +188,12 @@ export const NotificationCenter = (): JSX.Element | null => {
           <button
             type="button"
             className="notification-summary"
-            aria-expanded={feed ? isExpanded : undefined}
-            aria-controls={feed ? `notification-detail-${record.id}` : undefined}
             onClick={() => void handleClick(record)}
           >
             <strong>{record.title}</strong>
             <time title={exactTime(record.publishedAt ?? record.createdAt)}>{relativeTime(record.publishedAt ?? record.createdAt)}</time>
-            <span className={feed && !isExpanded ? "is-clamped" : undefined}>{record.body}</span>
+            <span className={feed ? "is-clamped" : undefined}>{record.body}</span>
           </button>
-          {feed && isExpanded ? (
-            <div className="notification-detail" id={`notification-detail-${record.id}`}>
-              <span className="notification-source">{record.sourceLabel ?? "校园资讯"}</span>
-              <div className="notification-detail-actions">
-                {record.actionTarget ? <Button size="sm" type="button" onClick={() => void openDetail(record)}><ExternalLink aria-hidden="true" />查看详情</Button> : null}
-                <Button size="sm" variant="ghost" type="button" onClick={() => void ignore(record)}>忽略</Button>
-              </div>
-            </div>
-          ) : null}
         </div>
       </article>
     );
@@ -228,7 +224,7 @@ export const NotificationCenter = (): JSX.Element | null => {
                   <Button variant="ghost" type="button" disabled={selected.size === 0} onClick={() => void batch("read")}>批量已读</Button>
                   <Button variant="ghost" type="button" disabled={selected.size === 0} onClick={() => void batch("unread")}>批量未读</Button>
                   <Button variant="ghost" type="button" disabled={selected.size === 0} onClick={() => void batch("handled")}>批量处理</Button>
-                  <Button variant="ghost" type="button" onClick={() => setSelecting(false)}>完成</Button>
+                  <Button variant="ghost" type="button" onClick={() => { setSelecting(false); setSelected(new Set()); }}>完成</Button>
                 </>
               ) : (
                 <>
@@ -241,18 +237,45 @@ export const NotificationCenter = (): JSX.Element | null => {
           </header>
           <nav className="notification-filters" aria-label="通知筛选">
             {(["all", "unread", "read", "feed", "handled"] as const).map((option) => (
-              <button key={option} type="button" className={filter === option ? "is-active" : undefined} aria-pressed={filter === option} onClick={() => setFilter(option)}>
+              <button key={option} type="button" className={filter === option ? "is-active" : undefined} aria-pressed={filter === option} onClick={() => {
+                setFilter(option);
+                setSelected(new Set());
+                setSelecting(false);
+                setPreviewedFeed(null);
+                setVisibleLimit(INITIAL_NOTIFICATION_LIMIT);
+              }}>
                 {option === "all" ? "全部" : option === "unread" ? "未读" : option === "read" ? "已读" : option === "feed" ? "校园资讯" : "已处理"}
               </button>
             ))}
           </nav>
+          {previewedFeed ? (
+            <section className="notification-preview" id="notification-detail-preview" aria-label={`资讯详情：${previewedFeed.title}`}>
+              <header><strong>{previewedFeed.title}</strong><time title={exactTime(previewedFeed.publishedAt ?? previewedFeed.createdAt)}>{relativeTime(previewedFeed.publishedAt ?? previewedFeed.createdAt)}</time></header>
+              <p>{previewedFeed.body}</p>
+              <div className="notification-detail">
+                <span className="notification-source">{previewedFeed.sourceLabel ?? "校园资讯"}</span>
+                <div className="notification-detail-actions">
+                  {previewedFeed.actionTarget ? <Button size="sm" type="button" onClick={() => void openDetail(previewedFeed)}><ExternalLink aria-hidden="true" />查看详情</Button> : null}
+                  <Button size="sm" variant="ghost" type="button" onClick={() => void ignore(previewedFeed)}>忽略</Button>
+                  <Button size="sm" variant="ghost" type="button" onClick={() => setPreviewedFeed(null)}>收起</Button>
+                </div>
+              </div>
+            </section>
+          ) : null}
           {groups.length === 0 ? (
             <p className="quiet-empty-state">{filter === "unread" ? "没有未读通知" : filter === "handled" ? "没有已处理通知" : "暂无通知"}</p>
           ) : (
             <ul className="notification-list">
               {groups.map((group) => {
-                const grouped = group.label !== null && group.records.length > 1;
+                const belongsToGroup = (record: NotificationRecord): boolean =>
+                  group.label !== null
+                    ? record.source === "campus-feed" && record.groupId === group.id
+                    : record.id === group.id.slice("single:".length);
+                const completeGroup = visible.filter(belongsToGroup);
+                const grouped = group.label !== null && completeGroup.length > 1;
                 const groupOpen = expandedGroups.has(group.id);
+                const unread = completeGroup.filter((record) => record.state === "unread").length;
+                const read = completeGroup.filter((record) => record.state === "read").length;
                 return (
                   <li key={group.id}>
                     {grouped ? (
@@ -262,7 +285,10 @@ export const NotificationCenter = (): JSX.Element | null => {
                           if (next.has(group.id)) next.delete(group.id); else next.add(group.id);
                           return next;
                         })}>
-                          <span><strong>{group.label}</strong><small>新增 {group.records.length} 条</small></span>
+                          <span><strong>{group.label}</strong><small>{[
+                            unread > 0 ? `未读 ${unread} 条` : "",
+                            read > 0 ? `已读 ${read} 条` : ""
+                          ].filter(Boolean).join(" · ")}</small></span>
                           <ChevronDown className={groupOpen ? "is-open" : undefined} aria-hidden="true" />
                         </button>
                         {groupOpen ? <ul id={`notification-group-${group.id}`}>{group.records.map((record) => <li key={record.id}>{renderItem(record)}</li>)}</ul> : null}
@@ -273,6 +299,11 @@ export const NotificationCenter = (): JSX.Element | null => {
               })}
             </ul>
           )}
+          {visible.length > displayed.length ? (
+            <Button type="button" variant="ghost" onClick={() => setVisibleLimit((limit) => limit + INITIAL_NOTIFICATION_LIMIT)}>
+              加载更多（还有 {visible.length - displayed.length} 条）
+            </Button>
+          ) : null}
           <p className="sr-only" aria-live="polite">{announcement}</p>
         </section>
       ) : null}

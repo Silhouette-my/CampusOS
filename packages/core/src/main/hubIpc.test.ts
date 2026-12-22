@@ -37,6 +37,52 @@ const databaseFor = (state: CampusHubStateV1) => {
 };
 
 describe("hub IPC controller", () => {
+  it("archives a selected group atomically for the expected account and can restore it without changing source evidence", async () => {
+    const state = applyHubSync(initialState(), {
+      accountId: "account-a", connector: "zju-learning", scope: "course:physics", coverage: "unknown", successful: true,
+      attemptedAt: now, observedAt: now, sourceStatus: "ok", assignments: [...assignments, { ...assignments[0]!, sourceId: "b" }]
+    }).state;
+    const database = databaseFor(state);
+    const controller = createHubController({ database: () => database, accountId: async () => "account-a", onChanged: async () => undefined, now: () => now });
+    const itemIds = state.items.map(item => item.id);
+    const action = { kind: "work-batch", itemIds, state: "archived", expectedAccountId: "account-a" };
+    await expect(controller.mutate({ ...action, itemIds: [...itemIds, "missing"] })).rejects.toThrow(/Unknown Hub item/);
+    expect(database.journals.get("account-a")).toEqual(state);
+    await expect(controller.mutate({ ...action, expectedAccountId: "account-b" })).rejects.toThrow(/ACCOUNT_CHANGED/);
+    expect(database.journals.get("account-a")).toEqual(state);
+    const archived = await controller.mutate(action);
+    expect(archived.items.every(item => item.workState === "archived" && !item.shouldRemind)).toBe(true);
+    const restored = await controller.mutate({ ...action, state: "not_started" });
+    expect(restored.items.every(item => item.workState === "not_started" && item.shouldRemind)).toBe(true);
+    expect(restored.items.map(item => item.submissionEvidence)).toEqual(state.items.map(item => item.submissionEvidence));
+    expect(restored.items.map(item => item.sourceObservation)).toEqual(state.items.map(item => item.sourceObservation));
+  });
+  it("rejects stale archive and restore selections after a new link without partially updating the group", async () => {
+    const state = applyHubSync(initialState(), {
+      accountId: "account-a", connector: "zju-learning", scope: "course:physics", coverage: "unknown", successful: true,
+      attemptedAt: now, observedAt: now, sourceStatus: "ok",
+      assignments: [...assignments, { ...assignments[0]!, sourceId: "b" }, { ...assignments[0]!, sourceId: "c" }]
+    }).state;
+    const database = databaseFor(state);
+    const controller = createHubController({ database: () => database, accountId: async () => "account-a", onChanged: async () => undefined, now: () => now });
+    const [a, b, c] = state.items.map(item => item.id) as [string, string, string];
+    const oldArchive = { kind: "work-batch", itemIds: [a], state: "archived", expectedAccountId: "account-a" };
+    await controller.mutate({ kind: "link", leftId: a, rightId: b });
+    const linked = database.journals.get("account-a");
+    await expect(controller.mutate(oldArchive)).rejects.toThrow(/STALE_SELECTION/);
+    expect(database.journals.get("account-a")).toEqual(linked);
+    expect(linked?.items.every(item => item.workState === "not_started")).toBe(true);
+
+    await controller.mutate({ ...oldArchive, itemIds: [a, b] });
+    await controller.mutate({ kind: "link", leftId: b, rightId: c });
+    const newlyLinked = database.journals.get("account-a");
+    await expect(controller.mutate({ ...oldArchive, itemIds: [a, b], state: "not_started" })).rejects.toThrow(/STALE_SELECTION/);
+    expect(database.journals.get("account-a")).toEqual(newlyLinked);
+    expect(newlyLinked?.items.map(item => item.workState)).toEqual(["archived", "archived", "not_started"]);
+    const restored = await controller.mutate({ ...oldArchive, itemIds: [a, b, c], state: "not_started" });
+    expect(restored.items[0]?.linkedItems.every(item => item.workState === "not_started")).toBe(true);
+    expect(restored.items[0]?.shouldRemind).toBe(true);
+  });
   beforeEach(() => { mocked.handlers.clear(); mocked.openExternal.mockReset(); mocked.openExternal.mockResolvedValue(undefined); });
 
   it("denies unauthenticated and extra-scope mutations", async () => {

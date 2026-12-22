@@ -18,6 +18,7 @@ export const testGroups = {
       "src/main/appLifecycle.test.ts",
       "src/main/capabilityRepository.test.ts",
       "src/main/campusWorkspaceCapabilities.test.ts",
+      "src/renderer/views/DashboardView.test.ts",
       "src/renderer/components/OnboardingWizard.test.ts"
     ]
   },
@@ -30,6 +31,7 @@ export const testGroups = {
       "src/main/reminderScheduler.test.ts",
       "src/main/scheduleDomain.test.ts",
       "src/main/scheduleIpc.test.ts",
+      "src/renderer/components/NotificationCenter.test.tsx",
       "src/renderer/views/ScheduleView.test.tsx"
     ]
   },
@@ -41,6 +43,7 @@ export const testGroups = {
       "src/main/campusFeedStore.test.ts",
       "src/main/zjuHubEvidence.test.ts",
       "src/main/zjuLearningConnector.test.ts",
+      "src/shared/academicTerm.test.ts",
       "src/main/zjuUnifiedAuth.test.ts"
     ]
   },
